@@ -1,0 +1,255 @@
+import {
+  encodeFramePacket,
+  frameProtocol,
+  parseServerMessage,
+  type AtmosphereId,
+  type ServerMessage,
+} from '../shared/protocol.ts'
+
+const frameWidth = 640
+const frameHeight = 480
+const frameIntervalMs = 1000 / 30
+
+export function getBackendHttpUrl(path: string) {
+  const baseUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '') ?? ''
+  return `${baseUrl}${path}`
+}
+
+function getWebSocketUrl() {
+  const baseUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '')
+  const url = new URL(baseUrl || window.location.origin)
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.pathname = '/ws/session'
+  url.search = ''
+  url.hash = ''
+  return url.toString()
+}
+
+export class StorySessionClient {
+  private socket: WebSocket | null = null
+  private stream: MediaStream | null = null
+  private video: HTMLVideoElement | null = null
+  private canvas = document.createElement('canvas')
+  private frameTimer: number | null = null
+  private capturingFrame = false
+  private onMessage: ((message: ServerMessage) => void) | null = null
+
+  async start(
+    video: HTMLVideoElement,
+    atmosphere: AtmosphereId,
+    shareVitals: boolean,
+    onMessage: (message: ServerMessage) => void,
+  ) {
+    if (this.socket || this.stream) {
+      throw new Error('A camera session is already active.')
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('Camera access requires a supported browser on HTTPS or localhost.')
+    }
+
+    this.video = video
+    this.onMessage = onMessage
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          width: { ideal: frameWidth, max: frameWidth },
+          height: { ideal: frameHeight, max: frameHeight },
+          frameRate: { ideal: 30, max: 30 },
+        },
+      })
+      video.srcObject = this.stream
+      await video.play()
+      await this.connect(atmosphere, shareVitals, onMessage)
+    } catch (error) {
+      await this.stop()
+      throw error
+    }
+  }
+
+  requestStory() {
+    this.send({ type: 'story.generate' })
+  }
+
+  async stop() {
+    if (this.frameTimer !== null) {
+      window.clearInterval(this.frameTimer)
+      this.frameTimer = null
+    }
+
+    const socket = this.socket
+    this.socket = null
+    if (socket) {
+      if (socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'stop' }))
+      }
+      socket.close()
+    }
+
+    this.stream?.getTracks().forEach((track) => track.stop())
+    this.stream = null
+    if (this.video) {
+      this.video.srcObject = null
+      this.video = null
+    }
+    this.onMessage = null
+  }
+
+  private connect(
+    atmosphere: AtmosphereId,
+    shareVitals: boolean,
+    onMessage: (message: ServerMessage) => void,
+  ) {
+    return new Promise<void>((resolve, reject) => {
+      const socket = new WebSocket(getWebSocketUrl())
+      this.socket = socket
+      socket.binaryType = 'arraybuffer'
+      let started = false
+      let settled = false
+      const timeout = window.setTimeout(() => {
+        settle(new Error('The backend did not start the camera session in time.'))
+      }, 30_000)
+
+      const settle = (error?: Error) => {
+        if (settled) return
+        settled = true
+        window.clearTimeout(timeout)
+        if (error) reject(error)
+        else resolve()
+      }
+
+      socket.onopen = () => {
+        socket.send(
+          JSON.stringify({ type: 'start', atmosphere, shareVitals }),
+        )
+      }
+      socket.onmessage = (event: MessageEvent<unknown>) => {
+        if (typeof event.data !== 'string') {
+          return
+        }
+        let rawMessage: unknown
+        try {
+          rawMessage = JSON.parse(event.data)
+        } catch {
+          onMessage({
+            type: 'error',
+            code: 'invalid_server_message',
+            message: 'The backend returned an invalid message.',
+          })
+          return
+        }
+        const message = parseServerMessage(rawMessage)
+        if (!message) {
+          onMessage({
+            type: 'error',
+            code: 'invalid_server_message',
+            message: 'The backend returned an unsupported message.',
+          })
+          return
+        }
+        onMessage(message)
+        if (message.type === 'session.started' && !started) {
+          started = true
+          this.frameTimer = window.setInterval(
+            () => void this.sendFrame(),
+            frameIntervalMs,
+          )
+          settle()
+        } else if (message.type === 'error' && !started) {
+          settle(new Error(message.message))
+        }
+      }
+      socket.onerror = () => {
+        settle(new Error('Could not connect to the Vesper backend.'))
+      }
+      socket.onclose = () => {
+        if (!started) {
+          settle(new Error('The backend closed before the session started.'))
+        } else if (this.socket === socket) {
+          onMessage({
+            type: 'error',
+            code: 'connection_closed',
+            message: 'The connection to the backend was interrupted.',
+          })
+        }
+      }
+    })
+  }
+
+  private send(message: { type: 'story.generate' }) {
+    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
+      throw new Error('There is no active story session.')
+    }
+    this.socket.send(JSON.stringify(message))
+  }
+
+  private async sendFrame() {
+    const socket = this.socket
+    const video = this.video
+    if (
+      this.capturingFrame ||
+      !socket ||
+      socket.readyState !== WebSocket.OPEN ||
+      socket.bufferedAmount > frameProtocol.maxBytes ||
+      !video ||
+      video.videoWidth === 0 ||
+      video.videoHeight === 0
+    ) {
+      return
+    }
+
+    this.capturingFrame = true
+    try {
+      const scale = Math.min(
+        frameWidth / video.videoWidth,
+        frameHeight / video.videoHeight,
+        1,
+      )
+      const width = Math.round(video.videoWidth * scale)
+      const height = Math.round(video.videoHeight * scale)
+      this.canvas.width = width
+      this.canvas.height = height
+      const context = this.canvas.getContext('2d')
+      if (!context) {
+        throw new Error('Could not prepare a camera frame.')
+      }
+      context.drawImage(video, 0, 0, width, height)
+
+      const jpeg = await new Promise<Blob>((resolve, reject) => {
+        this.canvas.toBlob(
+          (blob) => {
+            if (blob) resolve(blob)
+            else reject(new Error('Could not encode a camera frame.'))
+          },
+          'image/jpeg',
+          0.68,
+        )
+      })
+      if (
+        jpeg.size + frameProtocol.headerBytes > frameProtocol.maxBytes ||
+        socket.readyState !== WebSocket.OPEN
+      ) {
+        return
+      }
+      const bytes = new Uint8Array(await jpeg.arrayBuffer())
+      const packet = encodeFramePacket(width, height, bytes)
+      const transferable = new ArrayBuffer(packet.byteLength)
+      new Uint8Array(transferable).set(packet)
+      socket.send(transferable)
+    } catch (error) {
+      console.error('Camera frame capture failed:', error)
+      if (this.frameTimer !== null) {
+        window.clearInterval(this.frameTimer)
+        this.frameTimer = null
+      }
+      this.onMessage?.({
+        type: 'error',
+        code: 'frame_capture_failed',
+        message:
+          error instanceof Error ? error.message : 'Camera frame capture failed.',
+      })
+    } finally {
+      this.capturingFrame = false
+    }
+  }
+}

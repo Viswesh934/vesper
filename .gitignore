@@ -211,6 +211,13 @@ tempCodeRunnerFile.py
 # Ruff stuff:
 .ruff_cache/
 
+# Node
+node_modules/
+dist/
+dist-server/
+dist-ssr/
+*.local
+
 # PyPI configuration file
 .pypirc
 
