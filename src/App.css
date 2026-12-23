@@ -268,20 +268,29 @@
   gap: 10px;
 }
 
-/* Breathing pacer: grows for 4 s (in), shrinks for 6 s (out). */
+/* Breathing minute: one compact row of pacer orb, cue and sound pill. */
+.breathe-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* Pacer: grows for 4 s (in), shrinks for 6 s (out). */
 .pacer {
   display: grid;
-  height: 96px;
-  margin-bottom: 10px;
+  flex: none;
+  width: 52px;
+  height: 52px;
   place-items: center;
 }
 
 .pacer-orb {
-  width: 88px;
-  height: 88px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   background: radial-gradient(circle at 40% 35%, #ffffff 0%, var(--mist) 40%, rgb(var(--sage-rgb) / 70%) 100%);
-  box-shadow: 0 0 40px rgb(var(--sage-rgb) / 45%);
+  box-shadow: 0 0 24px rgb(var(--sage-rgb) / 45%);
   animation: pace 10s ease-in-out infinite;
 }
 
@@ -295,44 +304,53 @@
   }
 }
 
-/* Sound to breathe with. */
-.chant-picker {
-  margin-bottom: 14px;
+.breathe-cue {
+  display: grid;
+  flex: 1;
+  min-width: 0;
 }
 
-.chant-chips {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
+.breathe-cue strong {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 400;
 }
 
-.chant-chip {
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid rgb(var(--sage-rgb) / 35%);
-  border-radius: 99px;
-  background: transparent;
+.breathe-cue span {
   color: var(--muted);
   font-size: 13px;
-  cursor: pointer;
-  transition: background 200ms ease, color 200ms ease, border-color 200ms ease;
+  font-variant-numeric: tabular-nums;
 }
 
-.chant-chip.is-picked {
-  border-color: var(--sage);
-  background: rgb(var(--sage-rgb) / 18%);
+/* Tap to cycle Om > Throat song > Singing bowl > Silence. */
+.chant-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--sage-rgb) / 45%);
+  border-radius: 99px;
+  background: rgb(var(--sage-rgb) / 12%);
   color: var(--text);
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 200ms ease;
 }
 
-.chant-note {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
-  text-align: center;
+.chant-pill svg {
+  width: 14px;
+  height: 14px;
 }
+
+.chant-pill.is-silent {
+  background: transparent;
+  color: var(--muted);
+}
+
 
 /* Result of a breathing minute. */
 .breathe-card {

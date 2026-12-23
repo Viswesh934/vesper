@@ -77,7 +77,7 @@ class FakeContext {
 globalThis.window = globalThis
 globalThis.AudioContext = FakeContext
 const { ChantPlayer, chantKinds, isChantKind } = await import('../src/chant.ts')
-const { playPageTurn } = await import('../src/page-sound.ts')
+const { playFinaleChime, playPageTurn } = await import('../src/page-sound.ts')
 
 test('every chant schedules cleanly from the start and from mid-session', () => {
   for (const { id } of chantKinds) {
@@ -105,4 +105,5 @@ test('chant kinds are validated', () => {
 test('the page turn schedules three soft layers without invalid automation', () => {
   assert.doesNotThrow(() => playPageTurn())
   assert.doesNotThrow(() => playPageTurn())
+  assert.doesNotThrow(() => playFinaleChime())
 })

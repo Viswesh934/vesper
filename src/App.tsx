@@ -16,7 +16,7 @@ import { BookViewer } from './BookViewer'
 import { BreatheCard } from './BreatheCard'
 import { BreathOrb } from './BreathOrb'
 import { breathCue } from './breathe'
-import { ChantPlayer, chantKinds, isChantKind, type ChantKind } from './chant'
+import { ChantPlayer, chantKinds, isChantKind, nextChant, type ChantKind } from './chant'
 import { getBackendHttpUrl, StorySessionClient } from './session-client'
 import './App.css'
 
@@ -263,6 +263,8 @@ function App() {
     }
   }
 
+  const currentChant = chantKinds.find((kind) => kind.id === chantKind) ?? chantKinds[0]
+
   function closeBreathe() {
     setBreathe(null)
     changePhase('setup')
@@ -366,41 +368,39 @@ function App() {
         <section className="control-dock" aria-label="Start">
           {cameraOn ? (
             <div className="listen-panel">
-              {breathing && (
-                // 6 breaths a minute: 4 s in, 6 s out, timed from the session start.
-                <div className="pacer" aria-hidden="true">
-                  <span className="pacer-orb" />
+              {breathing ? (
+                // One compact row: pacer orb, cue and timer, and the sound pill.
+                <div className="breathe-bar">
+                  {/* 6 breaths a minute: 4 s in, 6 s out, timed from the session start. */}
+                  <span className="pacer" aria-hidden="true">
+                    <span className="pacer-orb" />
+                  </span>
+                  <span className="breathe-cue">
+                    <strong>{cue}</strong>
+                    <span>{secondsLeft}s</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={`chant-pill${chantKind === 'silence' ? ' is-silent' : ''}`}
+                    onClick={() => pickChant(nextChant(chantKind))}
+                    title={`${currentChant.name}: ${currentChant.note} Tap to change.`}
+                    aria-label={`Sound: ${currentChant.name}. ${currentChant.note} Tap to change.`}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M6 12.5 V3.5 L13 2 V11" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                      <circle cx="4.4" cy="12.6" r="2" fill="currentColor" />
+                      <circle cx="11.4" cy="11.1" r="2" fill="currentColor" />
+                      {chantKind === 'silence' && <path d="M2 2 L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />}
+                    </svg>
+                    {currentChant.name}
+                  </button>
+                </div>
+              ) : (
+                <div className="listen-heading">
+                  <strong>{phase === 'starting' ? 'Getting ready…' : 'Breathe easy, stay still'}</strong>
+                  {listening && <span>{secondsLeft}s</span>}
                 </div>
               )}
-              {breathing && (
-                <div className="chant-picker">
-                  <div className="chant-chips" role="radiogroup" aria-label="Sound to breathe with">
-                    {chantKinds.map((kind) => (
-                      <button
-                        key={kind.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={chantKind === kind.id}
-                        className={`chant-chip${chantKind === kind.id ? ' is-picked' : ''}`}
-                        onClick={() => pickChant(kind.id)}
-                      >
-                        {kind.name}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="chant-note">{chantKinds.find((kind) => kind.id === chantKind)?.note}</p>
-                </div>
-              )}
-              <div className="listen-heading">
-                <strong>
-                  {phase === 'starting'
-                    ? 'Getting ready…'
-                    : breathing
-                      ? cue
-                      : 'Breathe easy, stay still'}
-                </strong>
-                {listening && <span>{secondsLeft}s</span>}
-              </div>
               <div className="listen-bar" aria-hidden="true">
                 <span style={{ width: `${Math.round(progress * 100)}%` }} />
               </div>

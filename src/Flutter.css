@@ -1,3 +1,21 @@
+/*
+ * Finale motion. The vortex uses registered custom properties so the browser
+ * can animate an angle and a progress value, then places each butterfly with
+ * cos()/sin(): a widening spiral, flattened into an ellipse so it reads as a
+ * 3D column, with butterflies shrinking as they pass behind it.
+ */
+@property --spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@property --lift {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
 .flutter {
   position: absolute;
   z-index: 6;
@@ -6,14 +24,41 @@
   pointer-events: none;
 }
 
+/* 1. A warm bloom from the open book. */
+.flutter-glow {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: 70vmin;
+  height: 70vmin;
+  margin: -35vmin 0 0 -35vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 226 150 / 75%) 0%, rgb(255 205 120 / 30%) 35%, transparent 70%);
+  opacity: 0;
+  animation: glow 2.6s ease-out 0.15s forwards;
+}
+
+@keyframes glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+
 .flyer {
   position: absolute;
-  top: 50%;
+  top: 52%;
   left: 50%;
   width: 40px;
   margin: -16px 0 0 -20px;
   opacity: 0;
-  animation: fly-out var(--dur, 3.8s) cubic-bezier(0.25, 0.1, 0.3, 1) var(--delay) forwards;
   will-change: transform, opacity;
 }
 
@@ -21,6 +66,49 @@
   display: block;
   width: 100%;
   overflow: visible;
+}
+
+/* 2. The vortex. */
+.flyer.is-spiral {
+  --spin: var(--a0);
+  transform:
+    translate(
+      calc(cos(var(--spin)) * var(--r) * (0.15 + var(--lift)) + var(--drift) * var(--lift)),
+      calc(sin(var(--spin)) * var(--r) * 0.3 * (0.15 + var(--lift)) - var(--rise) * var(--lift))
+    )
+    scale(calc(var(--scale) * (0.78 + 0.3 * sin(var(--spin)))));
+  animation:
+    vortex var(--dur) cubic-bezier(0.35, 0.1, 0.45, 1) var(--delay) forwards,
+    fade var(--dur) linear var(--delay) forwards;
+}
+
+@keyframes vortex {
+  from {
+    --spin: var(--a0);
+    --lift: 0;
+  }
+  to {
+    --spin: calc(var(--a0) + var(--turns));
+    --lift: 1;
+  }
+}
+
+@keyframes fade {
+  0% {
+    opacity: 0;
+  }
+  8%,
+  78% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 3. The burst. */
+.flyer.is-burst {
+  animation: fly-out var(--dur, 3.8s) cubic-bezier(0.25, 0.1, 0.3, 1) var(--delay) forwards;
 }
 
 .flyer.is-bird {
@@ -44,6 +132,34 @@
   100% {
     opacity: 0;
     transform: translate(var(--x), var(--y)) scale(var(--scale)) rotate(10deg);
+  }
+}
+
+/* 4. Sparkles: four-point golden glints that twinkle and fade. */
+.sparkle {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  background: #ffe7a3;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  filter: drop-shadow(0 0 4px rgb(255 220 140 / 90%));
+  opacity: 0;
+  transform: translate(var(--sx), var(--sy)) scale(0);
+  animation: twinkle 1.4s ease-in-out var(--delay) 2 forwards;
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx), var(--sy)) scale(0) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(var(--sx), var(--sy)) scale(1) rotate(45deg);
   }
 }
 

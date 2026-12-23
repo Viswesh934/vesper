@@ -63,6 +63,37 @@ function layer(ctx: AudioContext, buffer: AudioBuffer, { start, duration, cutoff
   source.start(start, Math.random() * 0.4, duration + 0.3)
 }
 
+/**
+ * A soft, magical chime for the finale: a rising pentatonic arpeggio of
+ * bell-like tones (a sine with a quiet octave above), each ringing out.
+ */
+export function playFinaleChime() {
+  const sound = audio()
+  if (!sound) return
+  const { ctx } = sound
+  if (ctx.state === 'suspended') void ctx.resume()
+  const notes = [523.25, 659.25, 783.99, 880, 1046.5, 1318.5, 1568, 2093]
+  const now = ctx.currentTime + 0.25
+  notes.forEach((frequency, i) => {
+    const start = now + i * 0.11
+    const gain = ctx.createGain()
+    gain.gain.setValueAtTime(0, start)
+    gain.gain.linearRampToValueAtTime(0.045, start + 0.015)
+    gain.gain.setTargetAtTime(0, start + 0.02, 0.45)
+    gain.connect(ctx.destination)
+    for (const [ratio, level] of [[1, 1], [2, 0.25]] as const) {
+      const tone = ctx.createOscillator()
+      tone.type = 'sine'
+      tone.frequency.value = frequency * ratio
+      const partial = ctx.createGain()
+      partial.gain.value = level
+      tone.connect(partial).connect(gain)
+      tone.start(start)
+      tone.stop(start + 2.4)
+    }
+  })
+}
+
 export function playPageTurn() {
   const sound = audio()
   if (!sound) return

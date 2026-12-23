@@ -31,7 +31,7 @@ import {
   type Face,
 } from './book-layout'
 import { Flutter } from './Flutter'
-import { playPageTurn } from './page-sound'
+import { playFinaleChime, playPageTurn } from './page-sound'
 import './book-pages.css'
 import './BookViewer.css'
 
@@ -95,7 +95,10 @@ export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
       playPageTurn()
       // The empty last spread (or last page on phones) releases a flock.
       const finale = wide ? leaves.length - 1 : maxAt
-      if (delta > 0 && next === finale) setFlutters((n) => n + 1)
+      if (delta > 0 && next === finale) {
+        setFlutters((n) => n + 1)
+        playFinaleChime()
+      }
       window.clearTimeout(turnTimer.current)
       turnTimer.current = window.setTimeout(() => setTurning(null), turnMs)
     },

@@ -26,6 +26,12 @@ export const chantKinds = [
 
 export type ChantKind = (typeof chantKinds)[number]['id']
 
+/** The chant after `kind`, wrapping round; the sound pill cycles with this. */
+export function nextChant(kind: ChantKind): ChantKind {
+  const index = chantKinds.findIndex((option) => option.id === kind)
+  return chantKinds[(index + 1) % chantKinds.length]!.id
+}
+
 export function isChantKind(value: unknown): value is ChantKind {
   return chantKinds.some((kind) => kind.id === value)
 }
