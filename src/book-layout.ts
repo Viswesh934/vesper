@@ -20,6 +20,8 @@ export type Face =
   | { kind: 'spirit' }
   | { kind: 'colour' }
   | { kind: 'crayons' }
+  | { kind: 'farewell' }
+  | { kind: 'keepsake' }
 
 export type Leaf = { front: Face; back: Face }
 
@@ -48,7 +50,8 @@ export function bookFaces(book: Book): Face[] {
     })
   })
   // Stats face the spirit animal; then a colouring page faces its crayon notes.
-  faces.push({ kind: 'stats' }, { kind: 'spirit' }, { kind: 'colour' }, { kind: 'crayons' })
+  // A farewell closes the book, so it never ends on a blank page.
+  faces.push({ kind: 'stats' }, { kind: 'spirit' }, { kind: 'colour' }, { kind: 'crayons' }, { kind: 'farewell' })
   return faces
 }
 
@@ -108,8 +111,51 @@ export function spreadLeaves(faces: Face[]): Leaf[] {
   for (let i = 1; i < faces.length; i += 2) {
     leaves.push({ front: faces[i]!, back: faces[i + 1] ?? { kind: 'endpaper' } })
   }
-  leaves.push({ front: { kind: 'endpaper' }, back: { kind: 'back-cover' } })
+  // Opposite the farewell: a keepsake bookplate instead of a blank endpaper.
+  leaves.push({ front: { kind: 'keepsake' }, back: { kind: 'back-cover' } })
   return leaves
+}
+
+export type FarewellQuote = { text: string; author: string }
+
+/** Timeless quotes for the farewell page, matched to each world. */
+export const farewellQuotes: Record<Book['theme'], readonly FarewellQuote[]> = {
+  woodland: [
+    { text: 'The world is full of magic things, patiently waiting for our senses to grow sharper.', author: 'W.B. Yeats' },
+    { text: 'How lucky I am to have something that makes saying goodbye so hard.', author: 'A.A. Milne' },
+  ],
+  kingdom: [
+    { text: 'You are braver than you believe, stronger than you seem, and smarter than you think.', author: 'A.A. Milne' },
+    { text: 'There are far, far better things ahead than any we leave behind.', author: 'C.S. Lewis' },
+  ],
+  sea: [
+    { text: 'There is no frigate like a book to take us lands away.', author: 'Emily Dickinson' },
+    { text: 'I am not afraid of storms, for I am learning how to sail my ship.', author: 'Louisa May Alcott' },
+  ],
+  starlight: [
+    { text: 'Second star to the right and straight on ’til morning.', author: 'J.M. Barrie' },
+    { text: 'Goodnight stars, goodnight air, goodnight noises everywhere.', author: 'Margaret Wise Brown' },
+  ],
+  snow: [
+    { text: 'Even the darkest night will end and the sun will rise.', author: 'Victor Hugo' },
+    { text: 'What we have once enjoyed we can never lose; all that we love deeply becomes a part of us.', author: 'Helen Keller' },
+  ],
+}
+
+/** Picks a farewell quote deterministically for a book. */
+export function farewellQuoteFor(book: Book): FarewellQuote {
+  const pool = farewellQuotes[book.theme]
+  return pool[hash(book.id) % pool.length]!
+}
+
+/** Lines that appear one by one on the farewell page. */
+export function farewellLines(book: Book, reading: Reading | null) {
+  const spirit = spiritOf(book, reading)
+  return [
+    'You finished your story.',
+    `${spirit.trait}, just like the ${spirit.name}.`,
+    'Come back tomorrow for a brand-new tale.',
+  ]
 }
 
 /** One page at a time (phones): each face is its own sheet with a blank back. */
@@ -140,6 +186,7 @@ export function describeFaces(faces: Face[], pageCount: number) {
   if (kinds.includes('title')) return 'Title page'
   if (kinds.includes('stats') || kinds.includes('spirit')) return 'Your reading'
   if (kinds.includes('colour') || kinds.includes('crayons')) return 'Colouring page'
+  if (kinds.includes('farewell') || kinds.includes('keepsake')) return 'The end'
   if (kinds.includes('cover')) return 'Tap to open'
   return ''
 }

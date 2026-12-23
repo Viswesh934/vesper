@@ -94,6 +94,83 @@ export function playFinaleChime() {
   })
 }
 
+let white: AudioBuffer | null = null
+
+/**
+ * The swarm leaving the book: a soft rush of many wings (noise pulsed at
+ * wing-beat speed, several flocks at different rates drifting left and
+ * right) and a sprinkling of little bird chirps.
+ */
+export function playFlutter() {
+  const sound = audio()
+  if (!sound) return
+  const { ctx } = sound
+  if (ctx.state === 'suspended') void ctx.resume()
+  if (!white) {
+    white = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 5), ctx.sampleRate)
+    const data = white.getChannelData(0)
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+  }
+
+  const start = ctx.currentTime + 0.3
+  const length = 4.2
+  // Wings: each flock is noise whose loudness is pulsed by a wing-beat LFO.
+  for (const [beat, centre, pan] of [[14, 1300, -0.6], [18, 1700, 0.5], [23, 2200, 0], [11, 1000, 0.3]] as const) {
+    const source = ctx.createBufferSource()
+    source.buffer = white
+    const band = ctx.createBiquadFilter()
+    band.type = 'bandpass'
+    band.frequency.value = centre
+    band.Q.value = 0.9
+
+    const wings = ctx.createGain()
+    wings.gain.value = 0.5
+    const lfo = ctx.createOscillator()
+    lfo.frequency.value = beat
+    const depth = ctx.createGain()
+    depth.gain.value = 0.5
+    lfo.connect(depth).connect(wings.gain)
+
+    const swell = ctx.createGain()
+    swell.gain.setValueAtTime(0, start)
+    swell.gain.linearRampToValueAtTime(0.05, start + 0.9)
+    swell.gain.setValueAtTime(0.05, start + length - 1.6)
+    swell.gain.linearRampToValueAtTime(0, start + length)
+
+    const panner = ctx.createStereoPanner()
+    panner.pan.setValueAtTime(pan, start)
+    panner.pan.linearRampToValueAtTime(-pan * 0.8, start + length)
+
+    source.connect(band).connect(wings).connect(swell).connect(panner).connect(ctx.destination)
+    source.start(start, Math.random(), length + 0.2)
+    lfo.start(start)
+    lfo.stop(start + length + 0.2)
+  }
+
+  // Birds: short rising chirps in twos and threes, scattered through the flight.
+  for (let i = 0; i < 9; i++) {
+    const at = start + 0.6 + Math.random() * 3
+    const base = 2400 + Math.random() * 1400
+    const notes = 2 + Math.floor(Math.random() * 2)
+    for (let n = 0; n < notes; n++) {
+      const t = at + n * 0.09
+      const tone = ctx.createOscillator()
+      tone.type = 'sine'
+      tone.frequency.setValueAtTime(base, t)
+      tone.frequency.exponentialRampToValueAtTime(base * 1.45, t + 0.06)
+      const gain = ctx.createGain()
+      gain.gain.setValueAtTime(0, t)
+      gain.gain.linearRampToValueAtTime(0.025, t + 0.01)
+      gain.gain.setTargetAtTime(0, t + 0.03, 0.02)
+      const panner = ctx.createStereoPanner()
+      panner.pan.value = Math.random() * 1.6 - 0.8
+      tone.connect(gain).connect(panner).connect(ctx.destination)
+      tone.start(t)
+      tone.stop(t + 0.15)
+    }
+  }
+}
+
 export function playPageTurn() {
   const sound = audio()
   if (!sound) return

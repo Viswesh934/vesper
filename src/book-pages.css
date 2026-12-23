@@ -486,6 +486,122 @@
   line-height: 1.5;
 }
 
+/* Final spread: farewell lines on the left, keepsake bookplate on the right. */
+.farewell-page,
+.keepsake-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 11cqi 11cqi 10cqi;
+  text-align: center;
+}
+
+.farewell-page {
+  gap: 3.4cqi;
+}
+
+.farewell-line {
+  margin: 0;
+  font-size: 4.3cqi;
+  line-height: 1.48;
+}
+
+.farewell-line.is-lead {
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 6.8cqi;
+  line-height: 1.15;
+}
+
+.farewell-quote {
+  max-width: 92%;
+  margin: 2cqi auto;
+  padding: 3.2cqi 3.6cqi;
+  border-top: 1px solid rgb(138 106 60 / 35%);
+  border-bottom: 1px solid rgb(138 106 60 / 35%);
+  color: #5c3d22;
+  font-size: 4.2cqi;
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.farewell-author {
+  display: block;
+  margin-top: 1.8cqi;
+  color: #8a6a3c;
+  font-size: 3.4cqi;
+  font-style: normal;
+  letter-spacing: 0.04em;
+}
+
+.farewell-closing {
+  font-style: italic;
+  opacity: 0.9;
+}
+
+.farewell-sign {
+  margin-top: 2cqi;
+  color: #8a6a3c;
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 4.8cqi;
+  letter-spacing: 0.06em;
+}
+
+/* Inside the turning book, lines fade up one by one as the swarm arrives. */
+.leaf .farewell-line {
+  opacity: 0;
+  transform: translateY(1.8cqi);
+}
+
+.leaf.is-shown .farewell-line {
+  animation: farewell-rise 0.75s cubic-bezier(0.22, 1, 0.36, 1) calc(0.45s + var(--i, 0) * 0.55s) forwards;
+}
+
+@keyframes farewell-rise {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bookplate {
+  display: flex;
+  width: 86%;
+  flex-direction: column;
+  align-items: center;
+  padding: 8cqi 7cqi;
+  border: 0.6cqi double rgb(138 106 60 / 60%);
+  border-radius: 1.4cqi;
+  background: rgb(255 250 238 / 38%);
+  box-shadow: inset 0 0 0 1cqi transparent;
+}
+
+.bookplate .title-rule {
+  margin: 4.5cqi auto;
+}
+
+.keepsake-title {
+  margin: 0;
+  font-family: 'IM Fell English', Georgia, serif;
+  font-size: 5.8cqi;
+  line-height: 1.2;
+}
+
+.keepsake-made {
+  margin: 2.2cqi 0 0;
+  color: #7a5c38;
+  font-size: 3.8cqi;
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf .farewell-line {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
+}
+
 /* Story pages: framed plate on top, words underneath, folio at the foot. */
 .story-page {
   display: flex;

@@ -9,6 +9,9 @@ import {
   bookFaces,
   colourIn,
   describeFaces,
+  farewellLines,
+  farewellQuoteFor,
+  farewellQuotes,
   lineArt,
   faceForSpreadAt,
   readingRows,
@@ -95,12 +98,13 @@ test('every tag in every theme has a drawing', () => {
   }
 })
 
-test('faces bind into spreads: pictures face their text, stats face the spirit animal', () => {
+test('faces bind into spreads: pictures face their text, stats face the spirit animal, farewell faces keepsake', () => {
   const book = sampleBook()
   const faces = bookFaces(book)
-  assert.equal(faces.length, 2 + 10 + 2 + 2)
+  assert.equal(faces.length, 2 + 10 + 2 + 2 + 1)
   assert.equal(faces[11].kind, 'text')
   assert.equal(faces[11].last, true)
+  assert.equal(faces.at(-1).kind, 'farewell')
 
   const leaves = spreadLeaves(faces)
   assert.equal(leaves[1].back.kind, 'picture')
@@ -112,8 +116,24 @@ test('faces bind into spreads: pictures face their text, stats face the spirit a
   const colouring = spreadAtForFace(faces.findIndex((f) => f.kind === 'crayons'))
   assert.equal(leaves[colouring - 1].back.kind, 'colour')
   assert.equal(leaves[colouring].front.kind, 'crayons')
+  const finale = leaves.length - 1
+  assert.equal(leaves[finale - 1].back.kind, 'farewell')
+  assert.equal(leaves[finale].front.kind, 'keepsake')
+  assert.equal(describeFaces([leaves[finale - 1].back, leaves[finale].front], 10), 'The end')
   assert.equal(leaves.at(-1).back.kind, 'back-cover')
   assert.equal(singleLeaves(faces).length, faces.length)
+  assert.equal(singleLeaves(faces).at(-1).front.kind, 'farewell')
+
+  const lines = farewellLines(book, null)
+  assert.ok(lines.length >= 3)
+  for (const theme of themeIds) {
+    assert.ok(farewellQuotes[theme].length >= 2)
+    for (const q of farewellQuotes[theme]) {
+      assert.ok(q.text.length > 0 && q.author.length > 0)
+    }
+  }
+  const quote = farewellQuoteFor(book)
+  assert.ok(quote.text.length > 0 && quote.author.length > 0)
 
   for (let face = 0; face < faces.length; face++) {
     const at = spreadAtForFace(face)

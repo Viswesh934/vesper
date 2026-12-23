@@ -4,6 +4,8 @@ import {
   bookFaces,
   colourIn,
   coverMotifs,
+  farewellLines,
+  farewellQuoteFor,
   illustrate,
   lineArt,
   readingRows,
@@ -21,6 +23,9 @@ type Extras = {
   caption: string
   spark: string | null
   spirit: ReturnType<typeof spiritOf>
+  farewell: string[]
+  quote: ReturnType<typeof farewellQuoteFor>
+  made: string
 }
 
 function escapeHtml(text: string) {
@@ -82,6 +87,22 @@ function faceHtml(face: Face, side: 'is-left' | 'is-right', book: Book, svgs: st
         `<figure class="spirit-portrait">${extras.spirit.portrait}</figure>` +
         `<h2>The ${escapeHtml(extras.spirit.name)}</h2><p class="spirit-trait">${escapeHtml(extras.spirit.trait)}</p>` +
         `<p class="spirit-line">${escapeHtml(extras.spirit.line)}</p></div>`
+    case 'farewell': {
+      const [lead, spiritLine, closing] = extras.farewell
+      return `<div class="page paper farewell-page ${side}"><span class="page-kicker farewell-line">The End</span>` +
+        `${lead ? `<p class="farewell-line is-lead">${escapeHtml(lead)}</p>` : ''}` +
+        `${spiritLine ? `<p class="farewell-line">${escapeHtml(spiritLine)}</p>` : ''}` +
+        `<blockquote class="farewell-line farewell-quote">“${escapeHtml(extras.quote.text)}”` +
+        `<cite class="farewell-author">— ${escapeHtml(extras.quote.author)}</cite></blockquote>` +
+        `${closing ? `<p class="farewell-line farewell-closing">${escapeHtml(closing)}</p>` : ''}` +
+        `<span class="farewell-line farewell-sign">— Vesper ❦</span></div>`
+    }
+    case 'keepsake':
+      return `<div class="page paper keepsake-page ${side}"><div class="bookplate">` +
+        `<span class="page-kicker">Ex libris</span>` +
+        `<span class="title-rule"></span>` +
+        `<p class="keepsake-title">${title}</p>` +
+        `<p class="keepsake-made">Made just for you on ${escapeHtml(extras.made)}</p></div></div>`
     case 'colour':
       return `<div class="page paper colour-page ${side}"><span class="page-kicker">Colour me in</span>` +
         `<figure class="colour-plate">${colourIn(lineArt(book), {})}</figure></div>`
@@ -103,7 +124,16 @@ function faceHtml(face: Face, side: 'is-left' | 'is-right', book: Book, svgs: st
 /** A self-contained HTML book: open spreads on a wooden table. Prints one spread per sheet. */
 export function buildBookHtml(book: Book, reading: Reading | null) {
   const svgs = illustrate(book)
-  const extras: Extras = { rows: readingRows(reading), spark: sparklinePoints(reading), caption: sparklineCaption(reading), spirit: spiritOf(book, reading) }
+  const made = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
+  const extras: Extras = {
+    rows: readingRows(reading),
+    spark: sparklinePoints(reading),
+    caption: sparklineCaption(reading),
+    spirit: spiritOf(book, reading),
+    farewell: farewellLines(book, reading),
+    quote: farewellQuoteFor(book),
+    made,
+  }
   const leaves = spreadLeaves(bookFaces(book))
   const spreads: string[] = []
   for (let at = 1; at < leaves.length; at++) {

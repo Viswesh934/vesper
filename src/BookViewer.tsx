@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type TouchEvent,
 } from 'react'
@@ -16,6 +17,8 @@ import {
   crayons,
   describeFaces,
   faceForSpreadAt,
+  farewellLines,
+  farewellQuoteFor,
   illustrate,
   lineArt,
   readingRows,
@@ -31,7 +34,7 @@ import {
   type Face,
 } from './book-layout'
 import { Flutter } from './Flutter'
-import { playFinaleChime, playPageTurn } from './page-sound'
+import { playFinaleChime, playFlutter, playPageTurn } from './page-sound'
 import './book-pages.css'
 import './BookViewer.css'
 
@@ -56,9 +59,18 @@ export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
     reset: () => setFills({}),
   }
 
+  const [madeOn] = useState(() => formatDate(new Date()))
   const extras = useMemo(
-    () => ({ rows: readingRows(reading), spark: sparklinePoints(reading), caption: sparklineCaption(reading), spirit: spiritOf(book, reading) }),
-    [book, reading],
+    () => ({
+      rows: readingRows(reading),
+      spark: sparklinePoints(reading),
+      caption: sparklineCaption(reading),
+      spirit: spiritOf(book, reading),
+      farewell: farewellLines(book, reading),
+      quote: farewellQuoteFor(book),
+      made: madeOn,
+    }),
+    [book, reading, madeOn],
   )
   const leaves = useMemo(() => (wide ? spreadLeaves(faces) : singleLeaves(faces)), [wide, faces])
   const lastFace = faces.length - 1
@@ -98,6 +110,7 @@ export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
       if (delta > 0 && next === finale) {
         setFlutters((n) => n + 1)
         playFinaleChime()
+        playFlutter()
       }
       window.clearTimeout(turnTimer.current)
       turnTimer.current = window.setTimeout(() => setTurning(null), turnMs)
@@ -194,7 +207,7 @@ export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
             return (
               <div
                 key={index}
-                className={`leaf${flipped ? ' is-flipped' : ''}${turning === index ? ' is-turning' : ''}`}
+                className={`leaf${flipped ? ' is-flipped' : ''}${turning === index ? ' is-turning' : ''}${shown ? ' is-shown' : ''}`}
                 // Turned leaves stack upward on the left, unturned ones downward on the right.
                 style={{ zIndex: flipped ? index + 1 : leaves.length * 2 - index }}
                 aria-hidden={!shown}
@@ -229,6 +242,9 @@ type Extras = {
   caption: string
   spark: string | null
   spirit: ReturnType<typeof spiritOf>
+  farewell: string[]
+  quote: ReturnType<typeof farewellQuoteFor>
+  made: string
 }
 
 type Colouring = {
@@ -325,6 +341,48 @@ function FaceView({ face, side, book, svgs, extras, colouring }: FaceProps) {
           <p className="spirit-line">{extras.spirit.line}</p>
         </div>
       )
+    case 'farewell': {
+      // Lines rise in one by one each time this page comes into view (.leaf.is-shown).
+      const [lead, spiritLine, closing] = extras.farewell
+      return (
+        <div className={`page paper farewell-page ${side}`}>
+          <span className="page-kicker farewell-line" style={{ '--i': 0 } as CSSProperties}>The End</span>
+          {lead && (
+            <p className="farewell-line is-lead" style={{ '--i': 1 } as CSSProperties}>
+              {lead}
+            </p>
+          )}
+          {spiritLine && (
+            <p className="farewell-line" style={{ '--i': 2 } as CSSProperties}>
+              {spiritLine}
+            </p>
+          )}
+          <blockquote className="farewell-line farewell-quote" style={{ '--i': 3 } as CSSProperties}>
+            “{extras.quote.text}”
+            <cite className="farewell-author">— {extras.quote.author}</cite>
+          </blockquote>
+          {closing && (
+            <p className="farewell-line farewell-closing" style={{ '--i': 4 } as CSSProperties}>
+              {closing}
+            </p>
+          )}
+          <span className="farewell-line farewell-sign" style={{ '--i': 5 } as CSSProperties}>
+            — Vesper ❦
+          </span>
+        </div>
+      )
+    }
+    case 'keepsake':
+      return (
+        <div className={`page paper keepsake-page ${side}`}>
+          <div className="bookplate">
+            <span className="page-kicker">Ex libris</span>
+            <span className="title-rule" />
+            <p className="keepsake-title">{book.title}</p>
+            <p className="keepsake-made">Made just for you on {extras.made}</p>
+          </div>
+        </div>
+      )
     case 'colour':
       return (
         // Taps here colour the picture; they must not also turn the page.
@@ -400,6 +458,10 @@ function FaceView({ face, side, book, svgs, extras, colouring }: FaceProps) {
         </div>
       )
   }
+}
+
+function formatDate(date: Date) {
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 function Paragraphs({ list, dropCap }: { list: string[]; dropCap: boolean }) {

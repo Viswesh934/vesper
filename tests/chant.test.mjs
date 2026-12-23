@@ -47,6 +47,7 @@ class FakeContext {
   createGain() { const n = new Node(this); n.gain = new Param(1); return n }
   createBiquadFilter() { const n = new Node(this); n.frequency = new Param(350); n.Q = new Param(1); return n }
   createConvolver() { return new Node(this) }
+  createStereoPanner() { const n = new Node(this); n.pan = new Param(0); return n }
   createBufferSource() {
     const n = new Node(this)
     n.playbackRate = new Param(1)
@@ -77,7 +78,7 @@ class FakeContext {
 globalThis.window = globalThis
 globalThis.AudioContext = FakeContext
 const { ChantPlayer, chantKinds, isChantKind } = await import('../src/chant.ts')
-const { playFinaleChime, playPageTurn } = await import('../src/page-sound.ts')
+const { playFinaleChime, playFlutter, playPageTurn } = await import('../src/page-sound.ts')
 
 test('every chant schedules cleanly from the start and from mid-session', () => {
   for (const { id } of chantKinds) {
@@ -106,4 +107,5 @@ test('the page turn schedules three soft layers without invalid automation', () 
   assert.doesNotThrow(() => playPageTurn())
   assert.doesNotThrow(() => playPageTurn())
   assert.doesNotThrow(() => playFinaleChime())
+  assert.doesNotThrow(() => playFlutter())
 })
