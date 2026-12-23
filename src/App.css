@@ -295,6 +295,45 @@
   }
 }
 
+/* Sound to breathe with. */
+.chant-picker {
+  margin-bottom: 14px;
+}
+
+.chant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.chant-chip {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--sage-rgb) / 35%);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 200ms ease, color 200ms ease, border-color 200ms ease;
+}
+
+.chant-chip.is-picked {
+  border-color: var(--sage);
+  background: rgb(var(--sage-rgb) / 18%);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.chant-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 /* Result of a breathing minute. */
 .breathe-card {
   position: absolute;

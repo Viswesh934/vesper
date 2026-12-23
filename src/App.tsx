@@ -16,6 +16,7 @@ import { BookViewer } from './BookViewer'
 import { BreatheCard } from './BreatheCard'
 import { BreathOrb } from './BreathOrb'
 import { breathCue } from './breathe'
+import { ChantPlayer, chantKinds, isChantKind, type ChantKind } from './chant'
 import { getBackendHttpUrl, StorySessionClient } from './session-client'
 import './App.css'
 
@@ -23,6 +24,17 @@ type Phase = 'setup' | 'starting' | 'listening' | 'writing' | 'reading' | 'breat
 
 // Books this device has read, so the server can serve something new.
 const seenKey = 'vesper.seen'
+
+const chantKey = 'vesper.chant'
+
+function readChant(): ChantKind {
+  try {
+    const saved = localStorage.getItem(chantKey)
+    return isChantKind(saved) ? saved : 'om'
+  } catch {
+    return 'om'
+  }
+}
 
 // Dev only: /?demo-breathe opens a sample breathing result.
 const demoBreathe: BreatheResult | null =
@@ -64,6 +76,8 @@ function App() {
   const [mode, setMode] = useState<SessionMode>('book')
   const [breathe, setBreathe] = useState<BreatheResult | null>(demoBreathe)
   const [cue, setCue] = useState(() => breathCue(0))
+  const [chant] = useState(() => new ChantPlayer())
+  const [chantKind, setChantKind] = useState<ChantKind>(readChant)
   const [errorMessage, setErrorMessage] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
   const phaseRef = useRef<Phase>(demoBreathe ? 'breathed' : 'setup')
@@ -132,6 +146,16 @@ function App() {
     })
   }, [])
 
+  // Chant along with the breathing minute, lined up to the pacer's cycle.
+  const breathingNow = phase === 'listening' && mode === 'breathe'
+  useEffect(() => {
+    if (!breathingNow) return
+    const total = bookLimits.listenSeconds
+    const elapsed = total - Math.max(0, listenEndsAt - Date.now()) / 1000
+    chant.start(chantKind, elapsed, total)
+    return () => chant.stop()
+  }, [breathingNow, chantKind, listenEndsAt, chant])
+
   useEffect(() => {
     if (phase !== 'listening') return
     const tick = () => {
@@ -189,6 +213,8 @@ function App() {
   }
 
   async function begin(nextMode: SessionMode) {
+    // Browsers only allow sound that starts from a tap, so wake audio now.
+    if (nextMode === 'breathe') chant.unlock()
     setMode(nextMode)
     setBreathe(null)
     setErrorMessage('')
@@ -226,6 +252,15 @@ function App() {
     setReading(null)
     setDemoFace(0)
     changePhase('setup')
+  }
+
+  function pickChant(kind: ChantKind) {
+    setChantKind(kind)
+    try {
+      localStorage.setItem(chantKey, kind)
+    } catch {
+      // Not saved; it still plays for this session.
+    }
   }
 
   function closeBreathe() {
@@ -335,6 +370,25 @@ function App() {
                 // 6 breaths a minute: 4 s in, 6 s out, timed from the session start.
                 <div className="pacer" aria-hidden="true">
                   <span className="pacer-orb" />
+                </div>
+              )}
+              {breathing && (
+                <div className="chant-picker">
+                  <div className="chant-chips" role="radiogroup" aria-label="Sound to breathe with">
+                    {chantKinds.map((kind) => (
+                      <button
+                        key={kind.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={chantKind === kind.id}
+                        className={`chant-chip${chantKind === kind.id ? ' is-picked' : ''}`}
+                        onClick={() => pickChant(kind.id)}
+                      >
+                        {kind.name}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="chant-note">{chantKinds.find((kind) => kind.id === chantKind)?.note}</p>
                 </div>
               )}
               <div className="listen-heading">
