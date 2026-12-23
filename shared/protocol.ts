@@ -24,31 +24,82 @@ export const atmospheres = [
 
 export type AtmosphereId = (typeof atmospheres)[number]['id']
 
+export const moods = [
+  { id: 'merry', name: 'Merry' },
+  { id: 'sleepy', name: 'Sleepy' },
+  { id: 'brave', name: 'Brave' },
+  { id: 'curious', name: 'Curious' },
+] as const
+
+export type MoodId = (typeof moods)[number]['id']
+
+/** Coarse pace derived from vitals. Never sent as raw numbers. */
+export const tempos = ['calm', 'steady', 'lively'] as const
+export type Tempo = (typeof tempos)[number]
+
+// Scene vocabulary. The model only picks from these; the client draws them.
+export const backdrops = ['castle', 'forest', 'village', 'mountain', 'sea', 'meadow'] as const
+export const timesOfDay = ['day', 'dusk', 'night'] as const
+export const characters = ['knight', 'princess', 'dragon', 'fox', 'owl', 'wizard', 'child'] as const
+export const props = ['lantern', 'crown', 'book', 'tree', 'moon', 'star', 'flag', 'boat'] as const
+
+export type Backdrop = (typeof backdrops)[number]
+export type TimeOfDay = (typeof timesOfDay)[number]
+export type Character = (typeof characters)[number]
+export type Prop = (typeof props)[number]
+
+export type Scene = {
+  backdrop: Backdrop
+  time: TimeOfDay
+  characters: Character[]
+  props: Prop[]
+}
+
+export type BookPage = { text: string; scene: Scene }
+
+export type Book = {
+  title: string
+  atmosphere: AtmosphereId
+  mood: MoodId
+  tempo: Tempo
+  pages: BookPage[]
+}
+
+export const bookLimits = {
+  pages: 8,
+  maxTitleLength: 60,
+  maxPageTextLength: 320,
+  maxCharacters: 2,
+  maxProps: 3,
+  listenSeconds: 45,
+} as const
+
 export type Vitals = {
   pulseBpm?: number
   breathingRatePerMin?: number
 }
 
+// The server picks the atmosphere and mood; the user only consents and begins.
 export type ClientCommand =
-  | { type: 'start'; atmosphere: AtmosphereId; shareVitals: boolean }
-  | { type: 'story.generate' }
+  | { type: 'start'; shareVitals: boolean }
   | { type: 'stop' }
 
 export type ServerMessage =
-  | { type: 'session.started' }
+  | { type: 'session.started'; listenSeconds: number }
   | { type: 'session.stopped' }
   | { type: 'metrics'; vitals: Vitals }
   | { type: 'validation'; hint: string }
-  | { type: 'story.generating' }
-  | { type: 'story.segment'; text: string }
+  | { type: 'book.writing' }
+  | { type: 'book.ready'; book: Book }
   | { type: 'error'; code: string; message: string }
 
 export const frameProtocol = {
   magic: 0x56535031,
   headerBytes: 8,
   maxBytes: 512 * 1024,
+  // Phones send portrait frames, so either side may be the long one.
   maxWidth: 640,
-  maxHeight: 480,
+  maxHeight: 640,
   minWidth: 160,
   minHeight: 120,
 } as const
@@ -57,8 +108,29 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function isOneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && (list as readonly string[]).includes(value)
+}
+
 export function isAtmosphereId(value: unknown): value is AtmosphereId {
   return atmospheres.some((option) => option.id === value)
+}
+
+export function isMoodId(value: unknown): value is MoodId {
+  return moods.some((option) => option.id === value)
+}
+
+/** Collapses whitespace, strips control characters, and trims to `maxLength`. */
+export function cleanText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null
+  const text = value
+    // oxlint-disable-next-line no-control-regex -- stripping control chars is the point
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim()
+  return text || null
 }
 
 export function parseClientCommand(value: unknown): ClientCommand | null {
@@ -67,24 +139,68 @@ export function parseClientCommand(value: unknown): ClientCommand | null {
   }
 
   if (value.type === 'start') {
-    if (
-      !isAtmosphereId(value.atmosphere) ||
-      typeof value.shareVitals !== 'boolean'
-    ) {
-      return null
-    }
-    return {
-      type: 'start',
-      atmosphere: value.atmosphere,
-      shareVitals: value.shareVitals,
-    }
+    return typeof value.shareVitals === 'boolean'
+      ? { type: 'start', shareVitals: value.shareVitals }
+      : null
   }
 
-  if (value.type === 'story.generate' || value.type === 'stop') {
-    return { type: value.type }
+  if (value.type === 'stop') {
+    return { type: 'stop' }
   }
 
   return null
+}
+
+/**
+ * Validates a scene. Unknown or duplicate tags are dropped rather than
+ * rejected so a slightly-off model answer still renders.
+ */
+export function parseScene(value: unknown): Scene | null {
+  if (!isRecord(value)) return null
+  if (!isOneOf(backdrops, value.backdrop) || !isOneOf(timesOfDay, value.time)) {
+    return null
+  }
+  const pick = <T extends string>(list: readonly T[], raw: unknown, max: number) =>
+    Array.isArray(raw)
+      ? [...new Set(raw.filter((item): item is T => isOneOf(list, item)))].slice(0, max)
+      : []
+  return {
+    backdrop: value.backdrop,
+    time: value.time,
+    characters: pick(characters, value.characters, bookLimits.maxCharacters),
+    props: pick(props, value.props, bookLimits.maxProps),
+  }
+}
+
+export function parseBook(value: unknown): Book | null {
+  if (!isRecord(value)) return null
+  const title = cleanText(value.title, bookLimits.maxTitleLength)
+  if (
+    !title ||
+    !isAtmosphereId(value.atmosphere) ||
+    !isMoodId(value.mood) ||
+    !isOneOf(tempos, value.tempo) ||
+    !Array.isArray(value.pages) ||
+    value.pages.length === 0 ||
+    value.pages.length > bookLimits.pages
+  ) {
+    return null
+  }
+  const pages: BookPage[] = []
+  for (const raw of value.pages) {
+    if (!isRecord(raw)) return null
+    const text = cleanText(raw.text, bookLimits.maxPageTextLength)
+    const scene = parseScene(raw.scene)
+    if (!text || !scene) return null
+    pages.push({ text, scene })
+  }
+  return {
+    title,
+    atmosphere: value.atmosphere,
+    mood: value.mood,
+    tempo: value.tempo,
+    pages,
+  }
 }
 
 export function parseFramePacket(
@@ -141,28 +257,25 @@ export function parseServerMessage(value: unknown): ServerMessage | null {
     return null
   }
 
-  if (value.type === 'session.started' || value.type === 'session.stopped') {
+  if (value.type === 'session.started') {
+    return typeof value.listenSeconds === 'number' &&
+      Number.isFinite(value.listenSeconds) &&
+      value.listenSeconds > 0
+      ? { type: 'session.started', listenSeconds: value.listenSeconds }
+      : null
+  }
+
+  if (value.type === 'session.stopped' || value.type === 'book.writing') {
     return { type: value.type }
   }
 
-  if (
-    value.type === 'validation' &&
-    typeof value.hint === 'string'
-  ) {
+  if (value.type === 'validation' && typeof value.hint === 'string') {
     return { type: 'validation', hint: value.hint }
   }
 
-  if (
-    value.type === 'story.generating'
-  ) {
-    return { type: 'story.generating' }
-  }
-
-  if (
-    value.type === 'story.segment' &&
-    typeof value.text === 'string'
-  ) {
-    return { type: 'story.segment', text: value.text }
+  if (value.type === 'book.ready') {
+    const book = parseBook(value.book)
+    return book ? { type: 'book.ready', book } : null
   }
 
   if (

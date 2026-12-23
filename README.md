@@ -22,6 +22,20 @@ npm run dev:backend
 npm run dev
 ```
 
+### Testing on a phone
+
+Vesper is a mobile-first PWA. Phones only allow camera access over HTTPS, so:
+
+1. Run `npm run dev:mobile` instead of `npm run dev`. It serves
+   `https://<your-lan-ip>:5173` with a self-signed certificate.
+2. Add that exact origin to `ALLOWED_ORIGINS` in `.env`, for example
+   `ALLOWED_ORIGINS=http://localhost:5173,https://192.168.1.20:5173`, and
+   restart the backend.
+3. Open the URL on the phone (same Wi-Fi) and accept the certificate warning.
+
+The service worker registers only in production builds; install the app from
+the browser's "Add to Home Screen" on a build served over real HTTPS.
+
 The Vite dev server proxies `/api` and `/ws` to the backend on port 8787. Set
 `OPENAI_MODEL` to choose another supported OpenAI model. Run
 `npm run build`, `npm test`, and `npm run lint` for validation.

@@ -14,6 +14,13 @@ import {
   type Vitals,
 } from '../shared/protocol.ts'
 
+function isAcceptingFrames(status: number) {
+  return (
+    status === ProcessingStatus.kStarting ||
+    status === ProcessingStatus.kRunning
+  )
+}
+
 type PresageHandlers = {
   onMetrics: (vitals: Vitals) => void
   onValidation: (hint: string) => void
@@ -26,6 +33,7 @@ export class PresageSession {
   private readonly handlers: PresageHandlers
   private closed = false
   private ready = false
+  private started = false
   private failed = false
   private lastError = ''
 
@@ -54,8 +62,8 @@ export class PresageSession {
     })
     sdk.on('processingStatus', (status) => {
       if (session.closed) return
-      session.ready = status === ProcessingStatus.kRunning
-      if (status === ProcessingStatus.kError) {
+      session.ready = isAcceptingFrames(status)
+      if (status === ProcessingStatus.kError && session.started) {
         session.fail(
           session.lastError || 'SmartSpectra entered a terminal error state.',
         )
@@ -72,13 +80,17 @@ export class PresageSession {
     try {
       sdk.useCustomInput()
       sdk.start()
-      if (sdk.processingStatus !== ProcessingStatus.kRunning) {
+      // For custom input, start() returns once the graph is armed for
+      // sendFrame(). The status stays kStarting until frames arrive, so frames
+      // must be accepted from here on rather than waiting for kRunning.
+      const status = sdk.processingStatus
+      if (!isAcceptingFrames(status)) {
         throw new Error(
-          session.lastError ||
-            `SmartSpectra did not reach the running state (status ${sdk.processingStatus}).`,
+          session.lastError || `SmartSpectra failed to start (status ${status}).`,
         )
       }
       session.ready = true
+      session.started = true
       return session
     } catch (error) {
       await session.destroyAfterStartFailure()
@@ -159,7 +171,7 @@ export class PresageSession {
       !this.closed &&
       !this.failed &&
       this.ready &&
-      this.sdk.processingStatus === ProcessingStatus.kRunning
+      isAcceptingFrames(this.sdk.processingStatus)
     )
   }
 

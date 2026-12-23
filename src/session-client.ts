@@ -2,12 +2,13 @@ import {
   encodeFramePacket,
   frameProtocol,
   parseServerMessage,
-  type AtmosphereId,
+  type ClientCommand,
   type ServerMessage,
 } from '../shared/protocol.ts'
 
-const frameWidth = 640
-const frameHeight = 480
+export type BookOptions = Omit<Extract<ClientCommand, { type: 'start' }>, 'type'>
+
+const maxFrameSide = 640
 const frameIntervalMs = 1000 / 30
 
 export function getBackendHttpUrl(path: string) {
@@ -32,12 +33,12 @@ export class StorySessionClient {
   private canvas = document.createElement('canvas')
   private frameTimer: number | null = null
   private capturingFrame = false
+  private wakeLock: WakeLockSentinel | null = null
   private onMessage: ((message: ServerMessage) => void) | null = null
 
   async start(
     video: HTMLVideoElement,
-    atmosphere: AtmosphereId,
-    shareVitals: boolean,
+    options: BookOptions,
     onMessage: (message: ServerMessage) => void,
   ) {
     if (this.socket || this.stream) {
@@ -53,30 +54,41 @@ export class StorySessionClient {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          width: { ideal: frameWidth, max: frameWidth },
-          height: { ideal: frameHeight, max: frameHeight },
+          facingMode: 'user',
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
           frameRate: { ideal: 30, max: 30 },
         },
       })
       video.srcObject = this.stream
       await video.play()
-      await this.connect(atmosphere, shareVitals, onMessage)
+      // Keep the screen on while reading; a dimmed phone drops frames.
+      this.wakeLock = await navigator.wakeLock?.request('screen').catch(() => null) ?? null
+      await this.connect(options, onMessage)
     } catch (error) {
       await this.stop()
       throw error
     }
   }
 
-  requestStory() {
-    this.send({ type: 'story.generate' })
-  }
-
-  async stop() {
+  /** Turns the camera off but keeps the connection open for the book. */
+  stopCamera() {
     if (this.frameTimer !== null) {
       window.clearInterval(this.frameTimer)
       this.frameTimer = null
     }
+    this.stream?.getTracks().forEach((track) => track.stop())
+    this.stream = null
+    if (this.video) {
+      this.video.srcObject = null
+      this.video = null
+    }
+    void this.wakeLock?.release().catch(() => undefined)
+    this.wakeLock = null
+  }
 
+  async stop() {
+    this.stopCamera()
     const socket = this.socket
     this.socket = null
     if (socket) {
@@ -85,19 +97,11 @@ export class StorySessionClient {
       }
       socket.close()
     }
-
-    this.stream?.getTracks().forEach((track) => track.stop())
-    this.stream = null
-    if (this.video) {
-      this.video.srcObject = null
-      this.video = null
-    }
     this.onMessage = null
   }
 
   private connect(
-    atmosphere: AtmosphereId,
-    shareVitals: boolean,
+    options: BookOptions,
     onMessage: (message: ServerMessage) => void,
   ) {
     return new Promise<void>((resolve, reject) => {
@@ -108,7 +112,7 @@ export class StorySessionClient {
       let settled = false
       const timeout = window.setTimeout(() => {
         settle(new Error('The backend did not start the camera session in time.'))
-      }, 30_000)
+      }, 120_000)
 
       const settle = (error?: Error) => {
         if (settled) return
@@ -119,9 +123,7 @@ export class StorySessionClient {
       }
 
       socket.onopen = () => {
-        socket.send(
-          JSON.stringify({ type: 'start', atmosphere, shareVitals }),
-        )
+        socket.send(JSON.stringify({ type: 'start', ...options }))
       }
       socket.onmessage = (event: MessageEvent<unknown>) => {
         if (typeof event.data !== 'string') {
@@ -176,13 +178,6 @@ export class StorySessionClient {
     })
   }
 
-  private send(message: { type: 'story.generate' }) {
-    if (!this.socket || this.socket.readyState !== WebSocket.OPEN) {
-      throw new Error('There is no active story session.')
-    }
-    this.socket.send(JSON.stringify(message))
-  }
-
   private async sendFrame() {
     const socket = this.socket
     const video = this.video
@@ -201,8 +196,7 @@ export class StorySessionClient {
     this.capturingFrame = true
     try {
       const scale = Math.min(
-        frameWidth / video.videoWidth,
-        frameHeight / video.videoHeight,
+        maxFrameSide / Math.max(video.videoWidth, video.videoHeight),
         1,
       )
       const width = Math.round(video.videoWidth * scale)

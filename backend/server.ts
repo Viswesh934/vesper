@@ -1,13 +1,13 @@
-import OpenAI from 'openai'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
 import {
+  bookLimits,
   frameProtocol,
   parseClientCommand,
-  type AtmosphereId,
   type ServerMessage,
   type Vitals,
 } from '../shared/protocol.ts'
+import { chooseStyle, createBook, tempoFromVitals } from './book.ts'
 import { PresageSession } from './presage.ts'
 
 const port = Number(process.env.PORT ?? 8787)
@@ -20,16 +20,15 @@ const allowedOrigins = new Set(
     .map((origin) => origin.trim())
     .filter(Boolean),
 )
+const maxSamples = 2_000
+
 type ActiveSession = {
   socket: WebSocket
-  atmosphere: AtmosphereId
   shareVitals: boolean
-  latestVitals: Vitals | null
-  storyHistory: string[]
+  samples: Vitals[]
   presage: PresageSession | null
   pendingFrame: Promise<void | boolean> | null
-  generatingStory: boolean
-  lastStoryAt: number
+  listenTimer: NodeJS.Timeout | null
   finished: boolean
   disconnected: boolean
   terminalError: string | null
@@ -37,7 +36,6 @@ type ActiveSession = {
 }
 
 let activeSession: ActiveSession | null = null
-let openAiClient: OpenAI | null = null
 
 const server = createServer((request, response) => {
   void handleHttpRequest(request, response)
@@ -127,93 +125,6 @@ webSockets.on('connection', (socket) => {
       return
     }
 
-    if (command.type === 'start') {
-      if (starting || session) {
-        sendError(socket, 'session_already_started', 'This connection already has a session.')
-        return
-      }
-      if (activeSession) {
-        sendError(socket, 'session_in_use', 'Another story session is currently active.')
-        return
-      }
-      const apiKey = process.env.PRESAGE_API_KEY
-      if (!apiKey) {
-        sendError(socket, 'presage_not_configured', 'Set PRESAGE_API_KEY in the backend environment.')
-        return
-      }
-
-      starting = true
-      const newSession: ActiveSession = {
-        socket,
-        atmosphere: command.atmosphere,
-        shareVitals: command.shareVitals,
-        latestVitals: null,
-        storyHistory: [],
-        presage: null,
-        pendingFrame: null,
-        generatingStory: false,
-        lastStoryAt: 0,
-        finished: false,
-        disconnected: false,
-        terminalError: null,
-        cleanup: null,
-      }
-      activeSession = newSession
-
-      void PresageSession.start(apiKey, {
-        onMetrics(vitals) {
-          newSession.latestVitals = vitals
-          send(socket, { type: 'metrics', vitals })
-        },
-        onValidation(hint) {
-          send(socket, { type: 'validation', hint })
-        },
-        onError(code, message, retryable) {
-          sendError(
-            socket,
-            `presage_${code}`,
-            retryable ? `${message} You can retry the session.` : message,
-          )
-        },
-        onFatal(message) {
-          newSession.terminalError = message
-          sendError(socket, 'presage_terminal', message)
-          if (newSession.presage) {
-            void finishSession(newSession, true)
-          }
-        },
-      })
-        .then(async (presage) => {
-          newSession.presage = presage
-          if (
-            socket.readyState !== WebSocket.OPEN ||
-            newSession.disconnected ||
-            newSession.finished ||
-            newSession.terminalError
-          ) {
-            await finishSession(newSession, Boolean(newSession.terminalError))
-            return
-          }
-          session = newSession
-          send(socket, { type: 'session.started' })
-        })
-        .catch((error: unknown) => {
-          console.error('[presage] Session startup failed:', errorMessage(error))
-          sendError(
-            socket,
-            'presage_start_failed',
-            `Presage could not start: ${errorMessage(error)}`,
-          )
-          if (activeSession === newSession) {
-            activeSession = null
-          }
-        })
-        .finally(() => {
-          starting = false
-        })
-      return
-    }
-
     if (command.type === 'stop') {
       if (session) {
         void finishSession(session, true)
@@ -222,54 +133,91 @@ webSockets.on('connection', (socket) => {
       return
     }
 
-    if (!session || session.finished) {
-      sendError(socket, 'session_not_started', 'Start a camera session first.')
+    if (starting || session) {
+      sendError(socket, 'session_already_started', 'This connection already has a session.')
       return
     }
-    if (session.generatingStory) {
-      sendError(socket, 'story_in_progress', 'A story passage is already being written.')
+    if (activeSession) {
+      sendError(socket, 'session_in_use', 'Another book is being made right now. Try again shortly.')
       return
     }
-    if (Date.now() - session.lastStoryAt < 10_000) {
-      sendError(
-        socket,
-        'story_rate_limited',
-        'Please wait a moment before asking for another passage.',
-      )
-      return
-    }
-    if (session.shareVitals && !session.latestVitals) {
-      sendError(
-        socket,
-        'waiting_for_vitals',
-        'Waiting for the first SmartSpectra reading before adapting the story.',
-      )
+    const apiKey = process.env.PRESAGE_API_KEY
+    if (!apiKey) {
+      sendError(socket, 'presage_not_configured', 'The server is not set up yet.')
       return
     }
 
-    session.generatingStory = true
-    session.lastStoryAt = Date.now()
-    send(socket, { type: 'story.generating' })
-    void generateStory(session)
-      .then((text) => {
-        session?.storyHistory.push(text)
-        if (session && session.storyHistory.length > 3) {
-          session.storyHistory.shift()
+    starting = true
+    const newSession: ActiveSession = {
+      socket,
+      shareVitals: command.shareVitals,
+      samples: [],
+      presage: null,
+      pendingFrame: null,
+      listenTimer: null,
+      finished: false,
+      disconnected: false,
+      terminalError: null,
+      cleanup: null,
+    }
+    activeSession = newSession
+
+    void PresageSession.start(apiKey, {
+      onMetrics(vitals) {
+        if (newSession.samples.length < maxSamples) {
+          newSession.samples.push(vitals)
         }
-        send(socket, { type: 'story.segment', text })
-      })
-      .catch((error: unknown) => {
-        console.error('[openai] Story generation failed:', errorMessage(error))
+        send(socket, { type: 'metrics', vitals })
+      },
+      onValidation(hint) {
+        send(socket, { type: 'validation', hint })
+      },
+      onError(code, message, retryable) {
         sendError(
           socket,
-          'story_generation_failed',
-          'Story generation failed. Check the backend logs and try again.',
+          `presage_${code}`,
+          retryable ? `${message} You can try again.` : message,
         )
+      },
+      onFatal(message) {
+        newSession.terminalError = message
+        sendError(socket, 'presage_terminal', message)
+        if (newSession.presage) {
+          void finishSession(newSession, true)
+        }
+      },
+    })
+      .then(async (presage) => {
+        newSession.presage = presage
+        if (
+          socket.readyState !== WebSocket.OPEN ||
+          newSession.disconnected ||
+          newSession.finished ||
+          newSession.terminalError
+        ) {
+          await finishSession(newSession, Boolean(newSession.terminalError))
+          return
+        }
+        session = newSession
+        newSession.listenTimer = setTimeout(
+          () => void completeBook(newSession),
+          bookLimits.listenSeconds * 1000,
+        )
+        send(socket, { type: 'session.started', listenSeconds: bookLimits.listenSeconds })
+      })
+      .catch((error: unknown) => {
+        console.error('[presage] Session startup failed:', errorMessage(error))
+        sendError(
+          socket,
+          'presage_start_failed',
+          `The camera reading could not start: ${errorMessage(error)}`,
+        )
+        if (activeSession === newSession) {
+          activeSession = null
+        }
       })
       .finally(() => {
-        if (session) {
-          session.generatingStory = false
-        }
+        starting = false
       })
   })
 
@@ -282,6 +230,24 @@ webSockets.on('connection', (socket) => {
     }
   })
 })
+
+/** Ends the listening window, releases the camera pipeline, and sends the book. */
+async function completeBook(session: ActiveSession) {
+  if (session.finished) return
+  send(session.socket, { type: 'book.writing' })
+  const tempo = session.shareVitals ? tempoFromVitals(session.samples) : 'steady'
+  await finishSession(session, false)
+
+  try {
+    const { book, source } = await createBook({ ...chooseStyle(tempo), tempo })
+    console.info(`[book] Served "${book.title}" from ${source} (tempo ${tempo}).`)
+    send(session.socket, { type: 'book.ready', book })
+  } catch (error) {
+    console.error('[book] Book creation failed:', errorMessage(error))
+    sendError(session.socket, 'book_failed', 'The book could not be made. Please try again.')
+  }
+  send(session.socket, { type: 'session.stopped' })
+}
 
 async function handleHttpRequest(
   request: IncomingMessage,
@@ -331,46 +297,15 @@ async function handleHttpRequest(
   writeJson(response, 404, { error: 'Not found' })
 }
 
-async function generateStory(session: ActiveSession) {
-  const apiKey = process.env.OPENAI_API_KEY
-  if (!apiKey) {
-    throw new Error('Set OPENAI_API_KEY in the backend environment.')
-  }
-  openAiClient ??= new OpenAI({ apiKey, timeout: 30_000, maxRetries: 1 })
-
-  const atmosphere = session.atmosphere
-  const previousPassages = session.storyHistory.slice(-2)
-  const input = session.shareVitals
-    ? {
-        atmosphere,
-        previousPassages,
-        liveSignals: session.latestVitals,
-      }
-    : { atmosphere, previousPassages }
-
-  const response = await openAiClient.responses.create({
-    model: process.env.OPENAI_MODEL ?? 'gpt-4.1-mini',
-    instructions:
-      'Write one short, vivid passage of an interactive fictional story. Continue the existing story when passages are provided. ' +
-      'Use the requested atmosphere. When live pulse or breathing estimates are included, let them subtly influence pacing and tension, ' +
-      'but never mention the numbers, infer health or emotion, or give medical advice. Never imply the readings are diagnostic. ' +
-      'Do not include stage directions or explain these instructions.',
-    input: JSON.stringify(input),
-    max_output_tokens: 220,
-    store: false,
-  })
-  const text = response.output_text.trim()
-  if (!text) {
-    throw new Error('The story provider returned an empty passage.')
-  }
-  return text
-}
-
 async function finishSession(session: ActiveSession, notify: boolean) {
   if (session.cleanup) {
     return session.cleanup
   }
   session.finished = true
+  if (session.listenTimer) {
+    clearTimeout(session.listenTimer)
+    session.listenTimer = null
+  }
 
   session.cleanup = (async () => {
     try {
@@ -381,7 +316,7 @@ async function finishSession(session: ActiveSession, notify: boolean) {
       sendError(
         session.socket,
         'presage_cleanup_failed',
-        'The sensor session could not be shut down cleanly.',
+        'The camera reading could not be shut down cleanly.',
       )
     } finally {
       if (activeSession === session) {

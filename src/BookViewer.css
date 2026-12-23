@@ -1,0 +1,201 @@
+/*
+ * Calm, uncluttered reader. Mobile: picture above words. Desktop: an open
+ * spread, picture left and words right. The words always get the most room.
+ */
+.book-stage {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, var(--ivory) 0%, var(--mist) 100%);
+}
+
+.book {
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto 1fr;
+  width: 100%;
+  max-width: 560px;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #fbf7ee;
+  box-shadow: 0 10px 40px rgb(51 65 58 / 10%);
+  color: #3d3226;
+  font-family: 'IM Fell English', var(--serif);
+  animation: page-in 400ms ease;
+  touch-action: pan-y;
+}
+
+.book-art {
+  padding: 16px 16px 0;
+}
+
+.book-art svg {
+  display: block;
+  width: 100%;
+  max-height: 34dvh;
+  border-radius: 12px;
+}
+
+.book-words {
+  display: flex;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  padding: 22px clamp(22px, 5vw, 40px) 28px;
+}
+
+.story-text {
+  margin: 0;
+  font-size: clamp(21px, 5.4vw, 28px);
+  line-height: 1.65;
+}
+
+.drop-cap {
+  float: left;
+  margin: 0.06em 0.1em 0 0;
+  color: #a2483a;
+  font-family: 'UnifrakturMaguntia', var(--serif);
+  font-size: 2.6em;
+  line-height: 0.9;
+}
+
+.title-page {
+  text-align: center;
+}
+
+.title-page h1 {
+  margin: 0 0 12px;
+  font-family: 'UnifrakturMaguntia', var(--serif);
+  font-size: clamp(32px, 8vw, 54px);
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.title-page p {
+  margin: 0;
+  color: #7a6a58;
+  font-size: 18px;
+  font-style: italic;
+}
+
+.book-nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.page-button {
+  width: 48px;
+  height: 48px;
+  border: 1px solid rgb(var(--sage-rgb) / 45%);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.page-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.page-dots {
+  display: flex;
+  gap: 7px;
+}
+
+.page-dots span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--sage-rgb) / 35%);
+  transition: background 200ms ease, transform 200ms ease;
+}
+
+.page-dots span.is-current {
+  background: var(--sage);
+  transform: scale(1.3);
+}
+
+.book-actions {
+  display: flex;
+  width: 100%;
+  max-width: 560px;
+  gap: 10px;
+}
+
+.save-button,
+.again-button {
+  flex: 1;
+  min-height: 52px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.save-button {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.again-button {
+  border-color: rgb(var(--sage-rgb) / 45%);
+  background: transparent;
+  color: var(--text);
+}
+
+@media (min-width: 900px) {
+  .book-stage {
+    justify-content: center;
+    gap: 22px;
+    padding: 40px;
+  }
+
+  .book {
+    flex: 0 1 auto;
+    grid-template-columns: 1.1fr 1fr;
+    grid-template-rows: 1fr;
+    max-width: 1100px;
+    height: min(600px, calc(100dvh - 200px));
+  }
+
+  .book-art {
+    display: flex;
+    align-items: center;
+    padding: 28px 0 28px 28px;
+  }
+
+  .book-art svg {
+    max-height: none;
+  }
+
+  .book-words {
+    padding: 40px 56px;
+  }
+
+  .book-actions {
+    width: auto;
+  }
+
+  .save-button,
+  .again-button {
+    flex: 0 0 160px;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}

@@ -29,31 +29,13 @@ test('frame packet rejects invalid headers, dimensions, and payload lengths', ()
   assert.equal(parseFramePacket(new Uint8Array(frameProtocol.headerBytes)), null)
 })
 
-test('client commands only accept known atmospheres and explicit sharing consent', () => {
+test('start commands need explicit sharing consent and ignore extra fields', () => {
   assert.deepEqual(
-    parseClientCommand({
-      type: 'start',
-      atmosphere: 'reverie',
-      shareVitals: false,
-    }),
-    {
-      type: 'start',
-      atmosphere: 'reverie',
-      shareVitals: false,
-    },
+    parseClientCommand({ type: 'start', shareVitals: false, atmosphere: 'reverie' }),
+    { type: 'start', shareVitals: false },
   )
-  assert.equal(
-    parseClientCommand({
-      type: 'start',
-      atmosphere: 'unknown',
-      shareVitals: true,
-    }),
-    null,
-  )
-  assert.equal(
-    parseClientCommand({ type: 'start', atmosphere: 'nocturne' }),
-    null,
-  )
+  assert.equal(parseClientCommand({ type: 'start' }), null)
+  assert.equal(parseClientCommand({ type: 'start', shareVitals: 'yes' }), null)
 })
 
 test('server messages reject malformed vitals', () => {
