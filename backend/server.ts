@@ -5,9 +5,10 @@ import {
   frameProtocol,
   parseClientCommand,
   type ServerMessage,
+  type SessionMode,
   type Vitals,
 } from '../shared/protocol.ts'
-import { chooseStyle, createBook, tempoFromVitals } from './book.ts'
+import { breatheResult, chooseStyle, createBook, summarizeReading } from './book.ts'
 import { PresageSession } from './presage.ts'
 
 const port = Number(process.env.PORT ?? 8787)
@@ -24,8 +25,12 @@ const maxSamples = 2_000
 
 type ActiveSession = {
   socket: WebSocket
+  mode: SessionMode
   shareVitals: boolean
-  samples: Vitals[]
+  seen: string[]
+  /** Each sample is stamped with ms since the session started. */
+  samples: (Vitals & { at: number })[]
+  startedAt: number
   presage: PresageSession | null
   pendingFrame: Promise<void | boolean> | null
   listenTimer: NodeJS.Timeout | null
@@ -150,8 +155,11 @@ webSockets.on('connection', (socket) => {
     starting = true
     const newSession: ActiveSession = {
       socket,
+      mode: command.mode,
       shareVitals: command.shareVitals,
+      seen: command.seen,
       samples: [],
+      startedAt: Date.now(),
       presage: null,
       pendingFrame: null,
       listenTimer: null,
@@ -165,7 +173,7 @@ webSockets.on('connection', (socket) => {
     void PresageSession.start(apiKey, {
       onMetrics(vitals) {
         if (newSession.samples.length < maxSamples) {
-          newSession.samples.push(vitals)
+          newSession.samples.push({ ...vitals, at: Date.now() - newSession.startedAt })
         }
         send(socket, { type: 'metrics', vitals })
       },
@@ -200,7 +208,7 @@ webSockets.on('connection', (socket) => {
         }
         session = newSession
         newSession.listenTimer = setTimeout(
-          () => void completeBook(newSession),
+          () => void (newSession.mode === 'breathe' ? completeBreathe(newSession) : completeBook(newSession)),
           bookLimits.listenSeconds * 1000,
         )
         send(socket, { type: 'session.started', listenSeconds: bookLimits.listenSeconds })
@@ -232,16 +240,38 @@ webSockets.on('connection', (socket) => {
 })
 
 /** Ends the listening window, releases the camera pipeline, and sends the book. */
+/** Ends a guided breathing minute: no book, just a before/after comparison. */
+async function completeBreathe(session: ActiveSession) {
+  if (session.finished) return
+  const result = breatheResult(session.samples, bookLimits.listenSeconds)
+  await finishSession(session, false)
+  send(session.socket, { type: 'breathe.result', result })
+  send(session.socket, { type: 'session.stopped' })
+}
+
 async function completeBook(session: ActiveSession) {
   if (session.finished) return
   send(session.socket, { type: 'book.writing' })
-  const tempo = session.shareVitals ? tempoFromVitals(session.samples) : 'steady'
+  const reader = session.presage?.reader
+  // The reading summary is only shown back to this reader; it is never sent to OpenAI.
+  const reading = session.samples.length > 0 || reader?.blinkCount() != null
+    ? summarizeReading(session.samples, bookLimits.listenSeconds, {
+        hrv: reader?.hrv ?? [],
+        blinks: reader?.blinkCount() ?? null,
+        look: reader?.look() ?? null,
+      })
+    : null
+  const tempo = session.shareVitals && reading ? reading.tempo : 'steady'
   await finishSession(session, false)
 
   try {
-    const { book, source } = await createBook({ ...chooseStyle(tempo), tempo })
-    console.info(`[book] Served "${book.title}" from ${source} (tempo ${tempo}).`)
-    send(session.socket, { type: 'book.ready', book })
+    // Only a single mood word derived from the reading reaches the story prompt.
+    const style = chooseStyle(tempo, session.shareVitals ? reading?.look ?? null : null)
+    const { book, source } = await createBook({ ...style, tempo, seen: session.seen })
+    console.info(
+      `[book] Served "${book.title}" from ${source} (${style.theme}, ${style.kind}, tempo ${tempo}).`,
+    )
+    send(session.socket, { type: 'book.ready', book, reading })
   } catch (error) {
     console.error('[book] Book creation failed:', errorMessage(error))
     sendError(session.socket, 'book_failed', 'The book could not be made. Please try again.')

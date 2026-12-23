@@ -1,31 +1,72 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   bookLimits,
+  isBookId,
   isRecord,
+  parseBook,
+  themeIds,
   type Book,
+  type BreatheResult,
+  type Reading,
+  type SessionMode,
   type ServerMessage,
   type Vitals,
 } from '../shared/protocol.ts'
 import { BookViewer } from './BookViewer'
+import { BreatheCard } from './BreatheCard'
+import { BreathOrb } from './BreathOrb'
+import { breathCue } from './breathe'
 import { getBackendHttpUrl, StorySessionClient } from './session-client'
 import './App.css'
 
-type Phase = 'setup' | 'starting' | 'listening' | 'writing' | 'reading'
+type Phase = 'setup' | 'starting' | 'listening' | 'writing' | 'reading' | 'breathed'
+
+// Books this device has read, so the server can serve something new.
+const seenKey = 'vesper.seen'
+
+// Dev only: /?demo-breathe opens a sample breathing result.
+const demoBreathe: BreatheResult | null =
+  import.meta.env.DEV && new URLSearchParams(window.location.search).has('demo-breathe')
+    ? { seconds: 60, before: { pulse: 74, breathing: 15.2 }, after: { pulse: 66, breathing: 7.8 } }
+    : null
+
+function readSeen(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]')
+    return Array.isArray(value) ? value.filter(isBookId).slice(-bookLimits.maxSeen) : []
+  } catch {
+    return []
+  }
+}
+
+function rememberSeen(id: string) {
+  try {
+    const seen = readSeen().filter((item) => item !== id)
+    localStorage.setItem(seenKey, JSON.stringify([...seen, id].slice(-bookLimits.maxSeen)))
+  } catch {
+    // Private mode or storage full: repeats are possible but harmless.
+  }
+}
 
 function App() {
   const [cameraConsent, setCameraConsent] = useState(false)
   const [shareVitals, setShareVitals] = useState(true)
   const [presageReady, setPresageReady] = useState<boolean | null>(null)
   const [healthError, setHealthError] = useState('')
-  const [phase, setPhase] = useState<Phase>('setup')
+  const [phase, setPhase] = useState<Phase>(demoBreathe ? 'breathed' : 'setup')
   const [vitals, setVitals] = useState<Vitals | null>(null)
   const [validationHint, setValidationHint] = useState('')
   const [listenEndsAt, setListenEndsAt] = useState(0)
   const [secondsLeft, setSecondsLeft] = useState(0)
   const [book, setBook] = useState<Book | null>(null)
+  const [reading, setReading] = useState<Reading | null>(null)
+  const [demoFace, setDemoFace] = useState(0)
+  const [mode, setMode] = useState<SessionMode>('book')
+  const [breathe, setBreathe] = useState<BreatheResult | null>(demoBreathe)
+  const [cue, setCue] = useState(() => breathCue(0))
   const [errorMessage, setErrorMessage] = useState('')
   const videoRef = useRef<HTMLVideoElement>(null)
-  const phaseRef = useRef<Phase>('setup')
+  const phaseRef = useRef<Phase>(demoBreathe ? 'breathed' : 'setup')
   const [client] = useState(() => new StorySessionClient())
 
   function changePhase(next: Phase) {
@@ -59,9 +100,45 @@ function App() {
     }
   }, [client])
 
+  // Dev only: /?demo-book opens a sample book; /?demo-book=4&theme=sea opens
+  // the Under the Sea sample at face 4. Uses a made-up reading.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has('demo-book')) return
+    const themeParam = params.get('theme')
+    const theme = themeIds.find((id) => id === themeParam) ?? 'woodland'
+    void import('../backend/book-templates.ts').then(({ templateBook }) => {
+      const sample = parseBook({
+        ...templateBook(theme, 'curious', 'calm', 0),
+        theme,
+        mood: 'curious',
+        tempo: 'calm',
+      })
+      if (!sample) return
+      setDemoFace(Number(params.get('demo-book')) || 0)
+      setReading({
+        seconds: 60,
+        pulse: { avg: 66, min: 61, max: 72 },
+        breathing: { avg: 11.4, min: 10, max: 13 },
+        pulseTrace: [70, 71, 69, 68, 68, 67, 66, 66, 65, 64, 65, 64, 63, 63, 62, 62, 61, 62, 61, 61],
+        tempo: 'calm',
+        hrv: { avg: 48, min: 36, max: 61 },
+        blinks: 14,
+        look: 'peaceful',
+      })
+      setBook(sample)
+      changePhase('reading')
+    })
+  }, [])
+
   useEffect(() => {
     if (phase !== 'listening') return
-    const tick = () => setSecondsLeft(Math.max(0, Math.ceil((listenEndsAt - Date.now()) / 1000)))
+    const tick = () => {
+      const left = Math.max(0, listenEndsAt - Date.now())
+      setSecondsLeft(Math.ceil(left / 1000))
+      setCue(breathCue(bookLimits.listenSeconds * 1000 - left))
+    }
     tick()
     const timer = window.setInterval(tick, 250)
     return () => window.clearInterval(timer)
@@ -75,7 +152,8 @@ function App() {
         changePhase('listening')
         break
       case 'metrics':
-        setVitals(message.vitals)
+        // A packet may carry only one of the two; keep the other's last value.
+        setVitals((current) => ({ ...current, ...message.vitals }))
         break
       case 'validation':
         setValidationHint(message.hint)
@@ -86,15 +164,21 @@ function App() {
         changePhase('writing')
         break
       case 'book.ready':
+        rememberSeen(message.book.id)
+        setReading(message.reading)
         setBook(message.book)
         changePhase('reading')
         break
+      case 'breathe.result':
+        setBreathe(message.result)
+        changePhase('breathed')
+        break
       case 'session.stopped':
         void client.stop()
-        if (phaseRef.current !== 'reading') changePhase('setup')
+        if (phaseRef.current !== 'reading' && phaseRef.current !== 'breathed') changePhase('setup')
         break
       case 'error':
-        if (phaseRef.current === 'reading') return
+        if (phaseRef.current === 'reading' || phaseRef.current === 'breathed') return
         setErrorMessage(message.message)
         if (message.code === 'connection_closed' || message.code === 'book_failed') {
           void client.stop()
@@ -104,7 +188,9 @@ function App() {
     }
   }
 
-  async function begin() {
+  async function begin(nextMode: SessionMode) {
+    setMode(nextMode)
+    setBreathe(null)
     setErrorMessage('')
     setValidationHint('')
     setVitals(null)
@@ -122,7 +208,7 @@ function App() {
 
     changePhase('starting')
     try {
-      await client.start(videoRef.current, { shareVitals }, handleServerMessage)
+      await client.start(videoRef.current, { mode: nextMode, shareVitals, seen: readSeen() }, handleServerMessage)
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'The camera could not start.')
       changePhase('setup')
@@ -137,12 +223,21 @@ function App() {
 
   function closeBook() {
     setBook(null)
+    setReading(null)
+    setDemoFace(0)
+    changePhase('setup')
+  }
+
+  function closeBreathe() {
+    setBreathe(null)
     changePhase('setup')
   }
 
   const listening = phase === 'listening'
   const cameraOn = listening || phase === 'starting'
+  const breathing = listening && mode === 'breathe'
   const progress = listening ? 1 - secondsLeft / bookLimits.listenSeconds : 0
+
 
   return (
     <main className={`app-shell${cameraOn ? ' is-camera' : ''}`}>
@@ -158,17 +253,35 @@ function App() {
 
       <header className="topbar">
         <span className="wordmark">Vesper</span>
-        {listening && (
-          <span className="topbar-status">
-            <span className="status-dot" />
-            Listening
-          </span>
+        {phase === 'setup' && (
+          <button
+            type="button"
+            className="turtle-button"
+            onClick={() => void begin('breathe')}
+            aria-label="Breathe with the turtle"
+            title="Breathe with the turtle"
+          >
+            {/* A turtle looking straight at you: shell behind, head and flippers in front. */}
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <ellipse cx="20" cy="19" rx="15" ry="12" fill="#8a6a3c" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M15 12 l5 -3 l5 3 v5 l-5 3 l-5 -3 Z" fill="#c8a56a" stroke="currentColor" strokeWidth="1" />
+              <path d="M8 16 l4 -2 l3 3 M32 16 l-4 -2 l-3 3" fill="none" stroke="#c8a56a" strokeWidth="1.6" strokeLinecap="round" />
+              <ellipse cx="7" cy="29" rx="5.5" ry="3.2" transform="rotate(-28 7 29)" fill="#8fb07a" stroke="currentColor" strokeWidth="1.4" />
+              <ellipse cx="33" cy="29" rx="5.5" ry="3.2" transform="rotate(28 33 29)" fill="#8fb07a" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="20" cy="27" r="8.5" fill="#8fb07a" stroke="currentColor" strokeWidth="1.6" />
+              <circle cx="16.8" cy="25.6" r="1.5" fill="currentColor" />
+              <circle cx="23.2" cy="25.6" r="1.5" fill="currentColor" />
+              <path d="M17.2 29.6 q2.8 2.4 5.6 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <circle cx="14.6" cy="29" r="1.5" fill="#e8a293" opacity=".6" />
+              <circle cx="25.4" cy="29" r="1.5" fill="#e8a293" opacity=".6" />
+            </svg>
+          </button>
         )}
       </header>
 
       {phase === 'setup' && (
         <div className="welcome">
-          <div className="breath-orb" aria-hidden="true" />
+          <BreathOrb />
           <h1>A story, just for you</h1>
           <p>Sit back, breathe slowly, and we’ll write and draw a little book for you.</p>
         </div>
@@ -194,32 +307,53 @@ function App() {
         </aside>
       )}
 
-      {validationHint && listening && (
-        <p className="validation-hint" role="status">{validationHint}</p>
-      )}
-
       {phase === 'writing' && (
         <div className="welcome">
-          <div className="breath-orb" aria-hidden="true" />
+          <BreathOrb />
           <h1>Writing your book…</h1>
           <p>Just a moment while the pages come together.</p>
         </div>
       )}
 
-      {phase === 'reading' && book && <BookViewer book={book} onClose={closeBook} />}
+      {phase === 'reading' && book && (
+        <BookViewer book={book} reading={reading} onClose={closeBook} initialFace={demoFace} />
+      )}
 
-      {phase !== 'reading' && phase !== 'writing' && (
+      {phase === 'breathed' && breathe && (
+        <BreatheCard
+          result={breathe}
+          onAgain={() => void begin('breathe')}
+          onDone={closeBreathe}
+        />
+      )}
+
+      {phase !== 'reading' && phase !== 'writing' && phase !== 'breathed' && (
         <section className="control-dock" aria-label="Start">
           {cameraOn ? (
             <div className="listen-panel">
+              {breathing && (
+                // 6 breaths a minute: 4 s in, 6 s out, timed from the session start.
+                <div className="pacer" aria-hidden="true">
+                  <span className="pacer-orb" />
+                </div>
+              )}
               <div className="listen-heading">
-                <strong>{phase === 'starting' ? 'Getting ready…' : 'Breathe easy, stay still'}</strong>
+                <strong>
+                  {phase === 'starting'
+                    ? 'Getting ready…'
+                    : breathing
+                      ? cue
+                      : 'Breathe easy, stay still'}
+                </strong>
                 {listening && <span>{secondsLeft}s</span>}
               </div>
               <div className="listen-bar" aria-hidden="true">
                 <span style={{ width: `${Math.round(progress * 100)}%` }} />
               </div>
-              <p className="listen-tip">Keep your face and chest inside the outline.</p>
+              {/* SmartSpectra's positioning hint ("Move closer", "Too dark") replaces the tip while active. */}
+              <p className={`listen-tip${validationHint && listening ? ' is-hint' : ''}`} role="status">
+                {(listening && validationHint) || 'Keep your face and chest inside the outline.'}
+              </p>
             </div>
           ) : (
             <div className="consent-options">
@@ -251,8 +385,8 @@ function App() {
               Cancel
             </button>
           ) : (
-            <button className="primary-button" type="button" onClick={() => void begin()}>
-              Begin
+            <button className="primary-button" type="button" onClick={() => void begin('book')}>
+              Make my storybook
             </button>
           )}
         </section>

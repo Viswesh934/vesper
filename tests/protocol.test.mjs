@@ -32,8 +32,15 @@ test('frame packet rejects invalid headers, dimensions, and payload lengths', ()
 test('start commands need explicit sharing consent and ignore extra fields', () => {
   assert.deepEqual(
     parseClientCommand({ type: 'start', shareVitals: false, atmosphere: 'reverie' }),
-    { type: 'start', shareVitals: false },
+    { type: 'start', mode: 'book', shareVitals: false, seen: [] },
   )
+  assert.deepEqual(
+    parseClientCommand({ type: 'start', shareVitals: true, seen: ['b-1a2b', 'BAD!', 'b-1a2b', 7] }),
+    { type: 'start', mode: 'book', shareVitals: true, seen: ['b-1a2b'] },
+  )
+  assert.equal(parseClientCommand({ type: 'start', shareVitals: true, seen: 'b-1' }), null)
+  assert.equal(parseClientCommand({ type: 'start', mode: 'breathe', shareVitals: true }).mode, 'breathe')
+  assert.equal(parseClientCommand({ type: 'start', mode: 'dance', shareVitals: true }), null)
   assert.equal(parseClientCommand({ type: 'start' }), null)
   assert.equal(parseClientCommand({ type: 'start', shareVitals: 'yes' }), null)
 })

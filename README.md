@@ -36,6 +36,15 @@ Vesper is a mobile-first PWA. Phones only allow camera access over HTTPS, so:
 The service worker registers only in production builds; install the app from
 the browser's "Add to Home Screen" on a build served over real HTTPS.
 
+### Previewing books without the camera
+
+In development, open `/?demo-book` to read a sample book with a made-up
+reading. Add `&theme=sea` (or `kingdom`, `woodland`, `starlight`, `snow`) to
+pick a world, and a number to open at a page, e.g. `/?demo-book=12&theme=snow`
+for the closing stats and spirit-animal spread. `/?demo-book=14` opens the
+colouring spread, `&demo-flutter` releases the end-of-book butterflies on load,
+and `/?demo-breathe` shows a sample "Breathe with the turtle" result.
+
 The Vite dev server proxies `/api` and `/ws` to the backend on port 8787. Set
 `OPENAI_MODEL` to choose another supported OpenAI model. Run
 `npm run build`, `npm test`, and `npm run lint` for validation.

@@ -1,201 +1,304 @@
 /*
- * Calm, uncluttered reader. Mobile: picture above words. Desktop: an open
- * spread, picture left and words right. The words always get the most room.
+ * An open book on a walnut table. Each leaf is a sheet with a front and back
+ * face that turns around the spine in 3D. Moss green is the second colour:
+ * the cloth cover, boards and main button.
  */
 .book-stage {
+  --turn-ms: 800ms;
+  --turn-ease: cubic-bezier(0.45, 0.05, 0.25, 1);
+  --cream: #efe3c8;
+  --moss: #4b5a39;
+
   position: absolute;
   z-index: 10;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
-  background: linear-gradient(180deg, var(--ivory) 0%, var(--mist) 100%);
-}
-
-.book {
-  display: grid;
-  flex: 1;
-  grid-template-rows: auto 1fr;
-  width: 100%;
-  max-width: 560px;
-  min-height: 0;
+  justify-content: center;
+  gap: 22px;
+  padding: calc(68px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
   overflow: hidden;
-  border-radius: 20px;
-  background: #fbf7ee;
-  box-shadow: 0 10px 40px rgb(51 65 58 / 10%);
-  color: #3d3226;
-  font-family: 'IM Fell English', var(--serif);
-  animation: page-in 400ms ease;
-  touch-action: pan-y;
+  color: var(--cream);
+  background-color: #3a2415;
+  background-image:
+    radial-gradient(ellipse at 50% 42%, rgb(255 205 140 / 12%) 0%, transparent 62%),
+    radial-gradient(ellipse at center, transparent 50%, rgb(12 6 2 / 60%) 100%),
+    repeating-linear-gradient(90deg, transparent 0 238px, rgb(0 0 0 / 26%) 238px 240px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='2400'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.045 0.0025' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.05 0 0 0 0 0.02 1.7 0 0 0 -0.62'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E"),
+    linear-gradient(90deg, #3b2415, #4a2d1a 22%, #3a2314 47%, #472b19 71%, #3a2415);
 }
 
-.book-art {
-  padding: 16px 16px 0;
-}
-
-.book-art svg {
-  display: block;
-  width: 100%;
-  max-height: 34dvh;
-  border-radius: 12px;
-}
-
-.book-words {
+.book-area {
   display: flex;
   min-height: 0;
   align-items: center;
   justify-content: center;
-  overflow-y: auto;
-  padding: 22px clamp(22px, 5vw, 40px) 28px;
+  gap: 30px;
 }
 
-.story-text {
-  margin: 0;
-  font-size: clamp(21px, 5.4vw, 28px);
-  line-height: 1.65;
-}
-
-.drop-cap {
-  float: left;
-  margin: 0.06em 0.1em 0 0;
-  color: #a2483a;
-  font-family: 'UnifrakturMaguntia', var(--serif);
-  font-size: 2.6em;
-  line-height: 0.9;
-}
-
-.title-page {
-  text-align: center;
-}
-
-.title-page h1 {
-  margin: 0 0 12px;
-  font-family: 'UnifrakturMaguntia', var(--serif);
-  font-size: clamp(32px, 8vw, 54px);
-  font-weight: 400;
-  line-height: 1.15;
-}
-
-.title-page p {
-  margin: 0;
-  color: #7a6a58;
-  font-size: 18px;
-  font-style: italic;
-}
-
-.book-nav {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.page-button {
-  width: 48px;
-  height: 48px;
-  border: 1px solid rgb(var(--sage-rgb) / 45%);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 24px;
-  line-height: 1;
+.book {
+  position: relative;
+  flex: none;
   cursor: pointer;
+  transition: transform var(--turn-ms) var(--turn-ease);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.page-button:disabled {
-  opacity: 0.35;
+.book.is-wide {
+  width: min(calc(100vw - 220px), calc((100dvh - 170px) * 1.48), 1180px);
+  aspect-ratio: 1.48;
+}
+
+.book.is-single {
+  width: min(calc(100vw - 36px), calc((100dvh - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 0.74));
+  aspect-ratio: 0.74;
+  /* Turned pages swing off to the left; hide them past the spine. */
+  clip-path: inset(-40px -40px -40px -10px);
+  touch-action: pan-y;
+}
+
+/* Hardcover boards behind the pages. */
+.board {
+  position: absolute;
+  top: -1.5%;
+  bottom: -1.5%;
+  background: var(--board);
+  box-shadow:
+    0 22px 45px rgb(0 0 0 / 55%),
+    0 3px 8px rgb(0 0 0 / 40%);
+}
+
+.board-left {
+  right: 50%;
+  left: -1.2%;
+  border-radius: 6px 0 0 6px;
+}
+
+.board-right {
+  right: -1.2%;
+  left: 50%;
+  border-radius: 0 6px 6px 0;
+}
+
+.book.is-single .board-right {
+  top: -1.6%;
+  bottom: -1.6%;
+  left: -1.4%;
+  right: -2.2%;
+  border-radius: 4px 7px 7px 4px;
+}
+
+/* The stack of pages still to read (right) and already read (left). */
+.edges {
+  position: absolute;
+  top: 0.5%;
+  bottom: 0.5%;
+  background: #efe5cf;
+}
+
+.edges-right {
+  right: 0;
+  left: 50%;
+  box-shadow: 1px 0 0 #c8b68f, 2px 1px 0 #ede2c8, 3px 1px 0 #c4b18a, 4px 2px 0 #e8dcc0, 5px 2px 0 #bfac84;
+}
+
+.edges-left {
+  right: 50%;
+  left: 0;
+  box-shadow: -1px 0 0 #c8b68f, -2px 1px 0 #ede2c8, -3px 1px 0 #c4b18a, -4px 2px 0 #e8dcc0, -5px 2px 0 #bfac84;
+}
+
+.book.is-single .edges-right {
+  left: 0;
+}
+
+/* Leaves turn around the spine (their left edge). z-index flips halfway, when the page stands upright. */
+.leaf {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  transform: perspective(2600px) rotateY(0deg);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition:
+    transform var(--turn-ms) var(--turn-ease),
+    z-index 0s linear calc(var(--turn-ms) / 2);
+}
+
+.book.is-single .leaf {
+  left: 0;
+  width: 100%;
+}
+
+.leaf.is-flipped {
+  transform: perspective(2600px) rotateY(-180deg);
+}
+
+.face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.face-back {
+  transform: rotateY(180deg);
+}
+
+/* Light falls off the page as it lifts, then returns as it lands. */
+.face::after {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  content: '';
+}
+
+.face-front::after {
+  background: linear-gradient(90deg, rgb(40 24 10 / 45%) 0%, rgb(40 24 10 / 10%) 55%, rgb(255 250 235 / 12%) 100%);
+}
+
+.face-back::after {
+  background: linear-gradient(270deg, rgb(40 24 10 / 45%) 0%, rgb(40 24 10 / 10%) 55%, rgb(255 250 235 / 12%) 100%);
+}
+
+.leaf.is-turning .face::after {
+  animation: turn-shade var(--turn-ms) ease-in-out;
+}
+
+@keyframes turn-shade {
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Controls. */
+.turn-button {
+  display: grid;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border: 1px solid rgb(239 227 200 / 45%);
+  border-radius: 50%;
+  background: rgb(120 82 52 / 45%);
+  color: var(--cream);
+  cursor: pointer;
+  transition: background 200ms ease, opacity 200ms ease;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.turn-button:disabled {
+  opacity: 0.25;
   cursor: default;
 }
 
-.page-dots {
+@media (hover: hover) {
+  .turn-button:hover:not(:disabled) {
+    background: rgb(120 82 52 / 75%);
+  }
+}
+
+/* Below the book: just the page counter (with arrows on phones). */
+.book-bar {
   display: flex;
-  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
 }
 
-.page-dots span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: rgb(var(--sage-rgb) / 35%);
-  transition: background 200ms ease, transform 200ms ease;
+.book-bar.is-single {
+  width: min(calc(100vw - 36px), 460px);
+  justify-content: space-between;
 }
 
-.page-dots span.is-current {
-  background: var(--sage);
-  transform: scale(1.3);
-}
-
-.book-actions {
+/* Save / New book / full screen live in the top-right corner. */
+.book-toolbar {
+  position: absolute;
+  z-index: 2;
+  top: calc(14px + env(safe-area-inset-top));
+  right: 16px;
   display: flex;
-  width: 100%;
-  max-width: 560px;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-count {
+  color: rgb(239 227 200 / 78%);
+  font-family: 'Crimson Pro', Georgia, serif;
+  font-size: 16px;
+  font-style: italic;
 }
 
 .save-button,
 .again-button {
-  flex: 1;
-  min-height: 52px;
+  min-height: 40px;
+  padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 18px;
-  font-size: 16px;
+  border-radius: 14px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
+  transition: filter 200ms ease, background 200ms ease;
 }
 
 .save-button {
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: #6c7e50;
+  background: var(--moss);
+  color: #f3ead2;
 }
 
 .again-button {
-  border-color: rgb(var(--sage-rgb) / 45%);
+  border-color: rgb(239 227 200 / 35%);
   background: transparent;
-  color: var(--text);
+  color: var(--cream);
 }
 
-@media (min-width: 900px) {
-  .book-stage {
-    justify-content: center;
-    gap: 22px;
-    padding: 40px;
+@media (hover: hover) {
+  .save-button:hover {
+    filter: brightness(1.12);
   }
 
+  .again-button:hover {
+    background: rgb(239 227 200 / 8%);
+  }
+}
+
+.fullscreen-button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: rgb(239 227 200 / 70%);
+  cursor: pointer;
+}
+
+.fullscreen-button:hover {
+  color: var(--cream);
+}
+
+.book-stage:has(.book.is-single) .fullscreen-button {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leaf,
   .book {
-    flex: 0 1 auto;
-    grid-template-columns: 1.1fr 1fr;
-    grid-template-rows: 1fr;
-    max-width: 1100px;
-    height: min(600px, calc(100dvh - 200px));
+    transition: none !important;
   }
 
-  .book-art {
-    display: flex;
-    align-items: center;
-    padding: 28px 0 28px 28px;
-  }
-
-  .book-art svg {
-    max-height: none;
-  }
-
-  .book-words {
-    padding: 40px 56px;
-  }
-
-  .book-actions {
-    width: auto;
-  }
-
-  .save-button,
-  .again-button {
-    flex: 0 0 160px;
-  }
-}
-
-@keyframes page-in {
-  from {
-    opacity: 0;
+  .leaf.is-turning .face::after {
+    animation: none !important;
   }
 }

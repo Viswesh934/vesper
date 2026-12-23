@@ -1,0 +1,122 @@
+/*
+ * Layers, outside in: bounce (panic jumps) > hit area (pointer input) >
+ * squish (tap) > breathe (slow scale) > body (spin, set from JS).
+ */
+.orb-bounce {
+  width: 120px;
+  height: 120px;
+  margin: 0 auto 28px;
+}
+
+.orb-hit {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.orb-hit:active {
+  cursor: grabbing;
+}
+
+.orb-squish,
+.orb-breathe,
+.orb-body {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.orb-squish.is-poked {
+  animation: orb-squish 260ms ease-out;
+}
+
+.orb-breathe {
+  animation: orb-breathe 10s ease-in-out infinite;
+}
+
+.orb-body {
+  background:
+    radial-gradient(circle at 40% 35%, #ffffff 0%, var(--mist) 45%, rgb(var(--sage-rgb) / 45%) 100%);
+  box-shadow: 0 0 60px rgb(var(--sage-rgb) / 35%);
+}
+
+.orb-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Panic: a few frantic, shrinking hops with a squash on each landing. */
+.orb-bounce.is-panicking {
+  animation: orb-panic 1.7s cubic-bezier(0.3, 0, 0.4, 1);
+}
+
+.orb-bounce.is-panicking .orb-breathe {
+  animation: orb-shiver 120ms linear infinite;
+}
+
+@keyframes orb-breathe {
+  0%,
+  100% {
+    transform: scale(0.88);
+  }
+  45% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes orb-squish {
+  40% {
+    transform: scale(1.12, 0.86);
+  }
+}
+
+@keyframes orb-shiver {
+  25% {
+    transform: translateX(-3px) scale(1.05);
+  }
+  75% {
+    transform: translateX(3px) scale(1.05);
+  }
+}
+
+@keyframes orb-panic {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  8% {
+    transform: translateY(6px) scale(1.25, 0.75);
+  }
+  28% {
+    transform: translateY(-220px) scale(0.9, 1.12);
+  }
+  46% {
+    transform: translateY(0) scale(1.3, 0.72);
+  }
+  60% {
+    transform: translateY(-110px) scale(0.94, 1.06);
+  }
+  74% {
+    transform: translateY(0) scale(1.18, 0.84);
+  }
+  84% {
+    transform: translateY(-40px);
+  }
+  94% {
+    transform: translateY(0) scale(1.06, 0.94);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-bounce.is-panicking,
+  .orb-bounce.is-panicking .orb-breathe {
+    animation-duration: 0.01ms !important;
+  }
+}

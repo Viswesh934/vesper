@@ -1,0 +1,78 @@
+.flutter {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.flyer {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 40px;
+  margin: -16px 0 0 -20px;
+  opacity: 0;
+  animation: fly-out 3.8s cubic-bezier(0.25, 0.1, 0.3, 1) var(--delay) forwards;
+}
+
+.flyer svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.flyer.is-bird {
+  width: 34px;
+}
+
+@keyframes fly-out {
+  0% {
+    opacity: 0;
+    transform: translate(0, 20px) scale(0.2);
+  }
+  12% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate(var(--mx), var(--my)) scale(var(--scale)) rotate(-8deg);
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) scale(var(--scale)) rotate(10deg);
+  }
+}
+
+/* Wings flap around the body's centre line. */
+.wing {
+  transform-box: view-box;
+  transform-origin: 20px 16px;
+  animation: flap 0.22s ease-in-out infinite alternate;
+}
+
+.wing-beat {
+  transform-box: view-box;
+  transform-origin: 20px 12px;
+  animation: beat 0.3s ease-in-out infinite alternate;
+}
+
+@keyframes flap {
+  to {
+    transform: scaleX(0.25);
+  }
+}
+
+@keyframes beat {
+  to {
+    transform: scaleY(-0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flutter {
+    display: none;
+  }
+}

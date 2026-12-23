@@ -1,5 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource/crimson-pro/400.css'
+import '@fontsource/crimson-pro/400-italic.css'
 import '@fontsource/im-fell-english/400.css'
 import '@fontsource/im-fell-english/400-italic.css'
 import '@fontsource/unifrakturmaguntia/400.css'

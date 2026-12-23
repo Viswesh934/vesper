@@ -9,10 +9,10 @@ import {
 import sharp from 'sharp'
 import {
   frameProtocol,
-  isRecord,
   parseFramePacket,
   type Vitals,
 } from '../shared/protocol.ts'
+import { MetricsReader } from './metrics.ts'
 
 function isAcceptingFrames(status: number) {
   return (
@@ -36,6 +36,8 @@ export class PresageSession {
   private started = false
   private failed = false
   private lastError = ''
+  /** Session-wide HRV, blink and expression tallies for the book. */
+  readonly reader = new MetricsReader()
 
   private constructor(sdk: SmartSpectraSDK, handlers: PresageHandlers) {
     this.sdk = sdk
@@ -45,14 +47,23 @@ export class PresageSession {
   static async start(apiKey: string, handlers: PresageHandlers) {
     const sdk = new SmartSpectraSDK({
       apiKey,
-      requestedMetrics: [...breathingMetrics, MetricType.PULSE_RATE],
+      // Pulse and breathing show live; HRV, blinking and expressions only
+      // feed the book's closing pages. The "strict" rates fail configuration
+      // on this key, so they are not requested.
+      requestedMetrics: [
+        ...breathingMetrics,
+        MetricType.PULSE_RATE,
+        MetricType.HRV,
+        MetricType.BLINKING,
+        MetricType.EXPRESSIONS,
+      ],
       enableTelemetry: false,
     })
     const session = new PresageSession(sdk, handlers)
 
     sdk.on('metrics', (buffer) => {
       try {
-        const vitals = readVitals(decodeMetrics(buffer))
+        const vitals = session.reader.read(decodeMetrics(buffer))
         if (Object.keys(vitals).length > 0) {
           handlers.onMetrics(vitals)
         }
@@ -187,40 +198,6 @@ export class PresageSession {
     this.ready = false
     await this.sdk.destroy()
   }
-}
-
-function readVitals(value: unknown): Vitals {
-  if (!isRecord(value)) {
-    return {}
-  }
-
-  const breathing = isRecord(value.breathing) ? value.breathing : undefined
-  const cardio = isRecord(value.cardio) ? value.cardio : undefined
-  const pulseBpm = latestMeasurement(cardio?.pulseRate)
-  const breathingRatePerMin = latestMeasurement(breathing?.rate)
-
-  return {
-    ...(pulseBpm !== undefined && pulseBpm >= 35 && pulseBpm <= 220
-      ? { pulseBpm: Math.round(pulseBpm) }
-      : {}),
-    ...(breathingRatePerMin !== undefined &&
-    breathingRatePerMin >= 4 &&
-    breathingRatePerMin <= 60
-      ? { breathingRatePerMin: Math.round(breathingRatePerMin * 10) / 10 }
-      : {}),
-  }
-}
-
-function latestMeasurement(value: unknown): number | undefined {
-  if (!Array.isArray(value) || value.length === 0) {
-    return undefined
-  }
-
-  const latest: unknown = value[value.length - 1]
-  if (!isRecord(latest) || typeof latest.value !== 'number') {
-    return undefined
-  }
-  return Number.isFinite(latest.value) ? latest.value : undefined
 }
 
 function errorMessage(error: unknown) {

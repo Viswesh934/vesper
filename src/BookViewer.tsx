@@ -1,20 +1,105 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react'
-import type { Book } from '../shared/protocol.ts'
-import { downloadBook, illustrate, splitDropCap, subtitle } from './book-format'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type TouchEvent,
+} from 'react'
+import type { Book, Reading } from '../shared/protocol.ts'
+import { downloadBook } from './book-export'
+import {
+  bookFaces,
+  colourIn,
+  coverMotifs,
+  crayons,
+  describeFaces,
+  faceForSpreadAt,
+  illustrate,
+  lineArt,
+  readingRows,
+  sparklineCaption,
+  singleLeaves,
+  sparklinePoints,
+  spiritOf,
+  spreadAtForFace,
+  spreadLeaves,
+  splitDropCap,
+  storyPageCount,
+  subtitle,
+  type Face,
+} from './book-layout'
+import { Flutter } from './Flutter'
+import { playPageTurn } from './page-sound'
+import './book-pages.css'
 import './BookViewer.css'
 
-type Props = { book: Book; onClose: () => void }
+/** Keep in sync with --turn-ms in BookViewer.css. */
+const turnMs = 800
 
-export function BookViewer({ book, onClose }: Props) {
-  // 0 = title page, 1..n = story pages, n + 1 = closing page.
-  const [index, setIndex] = useState(0)
+type Props = { book: Book; reading: Reading | null; onClose: () => void; initialFace?: number }
+
+export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
+  const wide = useMediaQuery('(min-width: 860px) and (min-height: 520px)')
+  const faces = useMemo(() => bookFaces(book), [book])
   const svgs = useMemo(() => illustrate(book), [book])
-  const pageCount = book.pages.length
-  const last = pageCount + 1
+  // Colouring page: which crayon is in hand, and what each shape is filled with.
+  const art = useMemo(() => lineArt(book), [book])
+  const [fills, setFills] = useState<Record<number, string>>({})
+  const [crayon, setCrayon] = useState<string>(crayons[1].colour)
+  const colouring: Colouring = {
+    svg: useMemo(() => colourIn(art, fills), [art, fills]),
+    crayon,
+    pick: setCrayon,
+    paint: (index) => setFills((current) => ({ ...current, [index]: crayon })),
+    reset: () => setFills({}),
+  }
+
+  const extras = useMemo(
+    () => ({ rows: readingRows(reading), spark: sparklinePoints(reading), caption: sparklineCaption(reading), spirit: spiritOf(book, reading) }),
+    [book, reading],
+  )
+  const leaves = useMemo(() => (wide ? spreadLeaves(faces) : singleLeaves(faces)), [wide, faces])
+  const lastFace = faces.length - 1
+  // Spreads can end on the back cover; single pages stop at The End.
+  const maxAt = wide ? leaves.length : leaves.length - 1
+
+  // `at` = how many leaves have been turned to the left.
+  const [view, setView] = useState(() => ({
+    wide,
+    at: wide ? spreadAtForFace(initialFace) : initialFace,
+  }))
+  if (view.wide !== wide) {
+    // Rotating a phone or resizing: stay on the same page.
+    const face = view.wide ? faceForSpreadAt(view.at, lastFace) : view.at
+    setView({ wide, at: wide ? spreadAtForFace(face) : face })
+  }
+  const at = Math.min(view.at, maxAt)
+
+  const [turning, setTurning] = useState<number | null>(null)
+  // Dev only: &demo-flutter releases the flock on load.
+  const [flutters, setFlutters] = useState(() =>
+    import.meta.env.DEV && new URLSearchParams(window.location.search).has('demo-flutter') ? 1 : 0,
+  )
+  const turnTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(turnTimer.current), [])
 
   const go = useCallback(
-    (delta: number) => setIndex((current) => Math.min(last, Math.max(0, current + delta))),
-    [last],
+    (delta: 1 | -1) => {
+      if (turning !== null) return
+      const next = at + delta
+      if (next < 0 || next > maxAt) return
+      setTurning(delta > 0 ? at : at - 1)
+      setView({ wide, at: next })
+      playPageTurn()
+      // The empty last spread (or last page on phones) releases a flock.
+      const finale = wide ? leaves.length - 1 : maxAt
+      if (delta > 0 && next === finale) setFlutters((n) => n + 1)
+      window.clearTimeout(turnTimer.current)
+      turnTimer.current = window.setTimeout(() => setTurning(null), turnMs)
+    },
+    [at, leaves.length, maxAt, turning, wide],
   )
 
   useEffect(() => {
@@ -26,77 +111,357 @@ export function BookViewer({ book, onClose }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   }, [go])
 
-  const touchStartX = useRef<number | null>(null)
+  // Swipe to turn; a swipe must not also count as a tap.
+  const touchStart = useRef<{ x: number; y: number } | null>(null)
+  const swiped = useRef(false)
   const onTouchStart = (event: TouchEvent) => {
-    touchStartX.current = event.touches[0]?.clientX ?? null
+    const touch = event.touches[0]
+    touchStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null
   }
   const onTouchEnd = (event: TouchEvent) => {
-    const start = touchStartX.current
-    const end = event.changedTouches[0]?.clientX
-    touchStartX.current = null
-    if (start === null || end === undefined || Math.abs(end - start) < 50) return
-    go(end < start ? 1 : -1)
+    const start = touchStart.current
+    const touch = event.changedTouches[0]
+    touchStart.current = null
+    if (!start || !touch) return
+    const dx = touch.clientX - start.x
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(touch.clientY - start.y)) {
+      swiped.current = true
+      go(dx < 0 ? 1 : -1)
+    }
+  }
+  // Tap a page: right side turns forward, left side turns back.
+  const onBookClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (swiped.current) {
+      swiped.current = false
+      return
+    }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = (event.clientX - rect.left) / rect.width
+    go(x < (wide ? 0.5 : 0.3) ? -1 : 1)
   }
 
-  // Title page shows the first picture, the closing page the last one.
-  const artIndex = Math.min(Math.max(index - 1, 0), pageCount - 1)
-  const page = index >= 1 && index <= pageCount ? book.pages[index - 1] : null
+  const visible: Face[] = wide
+    ? [leaves[at - 1]?.back, leaves[at]?.front].filter((face): face is Face => Boolean(face))
+    : [leaves[at]!.front]
+  const label = describeFaces(visible, storyPageCount(book))
+  // A closed book (front or back cover) is half a spread wide; keep it centred.
+  const shift = wide && at === 0 ? '-25%' : wide && at === leaves.length ? '25%' : '0%'
+
+  const prevButton = (
+    <button type="button" className="turn-button" onClick={() => go(-1)} disabled={at === 0} aria-label="Previous page">
+      <Chevron flip />
+    </button>
+  )
+  const nextButton = (
+    <button type="button" className="turn-button" onClick={() => go(1)} disabled={at === maxAt} aria-label="Next page">
+      <Chevron />
+    </button>
+  )
 
   return (
-    <div className="book-stage" role="dialog" aria-label={book.title}>
-      <article className="book" key={index} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        {/* Safe: the SVG is built only from fixed parts selected by enum tags. */}
-        <div className="book-art" dangerouslySetInnerHTML={{ __html: svgs[artIndex]! }} />
-
-        <div className="book-words">
-          {index === 0 && (
-            <div className="title-page">
-              <h1>{book.title}</h1>
-              <p>{subtitle(book)}</p>
-            </div>
-          )}
-          {page && <PageText text={page.text} />}
-          {index === last && (
-            <div className="title-page">
-              <h1>The End</h1>
-              <p>Sweet dreams.</p>
-            </div>
-          )}
-        </div>
-      </article>
-
-      <nav className="book-nav" aria-label="Pages">
-        <button type="button" className="page-button" onClick={() => go(-1)} disabled={index === 0} aria-label="Previous page">
-          ‹
-        </button>
-        <div className="page-dots" aria-hidden="true">
-          {Array.from({ length: last + 1 }, (_, dot) => (
-            <span key={dot} className={dot === index ? 'is-current' : ''} />
-          ))}
-        </div>
-        <button type="button" className="page-button" onClick={() => go(1)} disabled={index === last} aria-label="Next page">
-          ›
-        </button>
-      </nav>
-
-      <div className="book-actions">
-        <button type="button" className="save-button" onClick={() => void downloadBook(book)}>
+    <div className="book-stage" role="dialog" aria-label={book.title} data-theme={book.theme}>
+      <div className="book-toolbar">
+        <button type="button" className="save-button" onClick={() => void downloadBook(book, reading)}>
           Save book
         </button>
         <button type="button" className="again-button" onClick={onClose}>
           New book
         </button>
+        <FullscreenButton />
       </div>
+
+      <div className="book-area">
+        {wide && prevButton}
+        <div
+          key={wide ? 'spread' : 'single'}
+          className={`book ${wide ? 'is-wide' : 'is-single'}`}
+          style={{ transform: `translateX(${shift})` }}
+          onClick={onBookClick}
+          onTouchStart={onTouchStart}
+          onTouchEnd={onTouchEnd}
+        >
+          {wide && at >= 1 && <div className="board board-left" />}
+          {(!wide || at < leaves.length) && <div className="board board-right" />}
+          {wide && at > 1 && <div className="edges edges-left" />}
+          {at < leaves.length - 1 && <div className="edges edges-right" />}
+
+          {leaves.map((leaf, index) => {
+            const flipped = index < at
+            const shown = wide ? index === at - 1 || index === at : index === at
+            return (
+              <div
+                key={index}
+                className={`leaf${flipped ? ' is-flipped' : ''}${turning === index ? ' is-turning' : ''}`}
+                // Turned leaves stack upward on the left, unturned ones downward on the right.
+                style={{ zIndex: flipped ? index + 1 : leaves.length * 2 - index }}
+                aria-hidden={!shown}
+              >
+                <div className="face face-front">
+                  <FaceView face={leaf.front} side="is-right" book={book} svgs={svgs} extras={extras} colouring={colouring} />
+                </div>
+                <div className="face face-back">
+                  <FaceView face={leaf.back} side="is-left" book={book} svgs={svgs} extras={extras} colouring={colouring} />
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        {wide && nextButton}
+      </div>
+
+      {/* Re-keyed so the flock flies again each time the end is reached. */}
+      {flutters > 0 && <Flutter key={flutters} />}
+
+      <footer className={`book-bar ${wide ? 'is-wide' : 'is-single'}`}>
+        {!wide && prevButton}
+        <span className="page-count" aria-live="polite">{label}</span>
+        {!wide && nextButton}
+      </footer>
     </div>
   )
 }
 
-function PageText({ text }: { text: string }) {
-  const { cap, rest } = splitDropCap(text)
+type Extras = {
+  rows: ReturnType<typeof readingRows>
+  caption: string
+  spark: string | null
+  spirit: ReturnType<typeof spiritOf>
+}
+
+type Colouring = {
+  svg: string
+  crayon: string
+  pick: (colour: string) => void
+  paint: (index: number) => void
+  reset: () => void
+}
+
+type FaceProps = {
+  face: Face
+  side: 'is-left' | 'is-right'
+  book: Book
+  svgs: string[]
+  extras: Extras
+  colouring: Colouring
+}
+
+/** Mirrors faceHtml in book-export.ts. */
+function FaceView({ face, side, book, svgs, extras, colouring }: FaceProps) {
+  switch (face.kind) {
+    case 'cover':
+      return (
+        <div className={`page cover ${side}`}>
+          <div className="cover-label">
+            {/* Safe: built only from fixed drawing parts. */}
+            <figure className="cover-vignette" dangerouslySetInnerHTML={{ __html: svgs[0] ?? '' }} />
+            <span className="cover-title">{book.title}</span>
+            <span className="cover-rule" />
+            <span className="cover-sub">{subtitle(book)}</span>
+          </div>
+          <span className="cover-mark">
+            <span className="cover-motif">{coverMotifs[book.theme]}</span>
+            Vesper
+          </span>
+        </div>
+      )
+    case 'back-cover':
+      return (
+        <div className={`page back-cover ${side}`}>
+          <span className="cover-mark">{coverMotifs[book.theme]}</span>
+        </div>
+      )
+    case 'endpaper':
+      return <div className={`page endpaper ${side}`} />
+    case 'paper':
+      return <div className={`page paper ${side}`} />
+    case 'title':
+      return (
+        <div className={`page paper title-page ${side}`}>
+          <span className="ornament">❦</span>
+          <h1>{book.title}</h1>
+          <span className="title-rule" />
+          <p>{subtitle(book)}</p>
+        </div>
+      )
+    case 'stats':
+      return (
+        <div className={`page paper stats-page ${side}`}>
+          <span className="page-kicker">Your reading</span>
+          <h2>How you listened</h2>
+          <span className="title-rule" />
+          <dl className="stat-list">
+            {extras.rows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>
+                  {row.value}
+                  {row.unit && <small> {row.unit}</small>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {extras.spark && (
+            <figure className="sparkline">
+              <svg viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true">
+                <polyline points={extras.spark} />
+              </svg>
+              <figcaption>{extras.caption}</figcaption>
+            </figure>
+          )}
+          <p className="stats-note">Wellness estimates from the camera, not medical readings.</p>
+        </div>
+      )
+    case 'spirit':
+      return (
+        <div className={`page paper spirit-page ${side}`}>
+          <span className="page-kicker">Your spirit animal</span>
+          {/* Safe: the portrait is built only from fixed drawing parts. */}
+          <figure className="spirit-portrait" dangerouslySetInnerHTML={{ __html: extras.spirit.portrait }} />
+          <h2>The {extras.spirit.name}</h2>
+          <p className="spirit-trait">{extras.spirit.trait}</p>
+          <p className="spirit-line">{extras.spirit.line}</p>
+        </div>
+      )
+    case 'colour':
+      return (
+        // Taps here colour the picture; they must not also turn the page.
+        <div className={`page paper colour-page ${side}`} onClick={(event) => event.stopPropagation()}>
+          <span className="page-kicker">Colour me in</span>
+          <figure
+            className="colour-plate"
+            // Safe: line art built only from fixed drawing parts; fills are validated hex.
+            dangerouslySetInnerHTML={{ __html: colouring.svg }}
+            onClick={(event) => {
+              const shape = (event.target as Element).closest('[data-c]')
+              const index = Number(shape?.getAttribute('data-c'))
+              if (Number.isInteger(index)) colouring.paint(index)
+            }}
+          />
+          <div className="crayon-row" role="radiogroup" aria-label="Crayons">
+            {crayons.map(({ colour, name }) => (
+              <button
+                key={colour}
+                type="button"
+                role="radio"
+                aria-checked={colouring.crayon === colour}
+                aria-label={name}
+                title={name}
+                className={`crayon${colouring.crayon === colour ? ' is-picked' : ''}`}
+                style={{ background: colour }}
+                onClick={() => colouring.pick(colour)}
+              />
+            ))}
+          </div>
+        </div>
+      )
+    case 'crayons':
+      return (
+        <div className={`page paper crayons-page ${side}`}>
+          <span className="ornament">✎</span>
+          <h2>A page to colour</h2>
+          <span className="title-rule" />
+          <p>Pick a crayon, then tap any part of the picture to fill it in.</p>
+          <p>Tap again with a new crayon to change your mind.</p>
+          <button
+            type="button"
+            className="crayon-reset"
+            onClick={(event) => {
+              event.stopPropagation()
+              colouring.reset()
+            }}
+          >
+            Start over
+          </button>
+          <p className="crayons-note">Saved books include this page to print and colour by hand.</p>
+        </div>
+      )
+    case 'picture':
+      return (
+        <div className={`page paper story-page ${side}`}>
+          {/* Safe: the SVG is built only from fixed parts selected by enum tags. */}
+          <figure className="plate" dangerouslySetInnerHTML={{ __html: svgs[face.art] ?? '' }} />
+          <Paragraphs list={face.paragraphs} dropCap={face.first} />
+          <span className="folio">{face.folio}</span>
+        </div>
+      )
+    case 'text':
+      return (
+        <div className={`page paper story-page text-page ${side}`}>
+          <Paragraphs list={face.paragraphs} dropCap={false} />
+          {face.last && (
+            <p className="the-end">
+              The End <span className="ornament">❦</span>
+            </p>
+          )}
+          <span className="folio">{face.folio}</span>
+        </div>
+      )
+  }
+}
+
+function Paragraphs({ list, dropCap }: { list: string[]; dropCap: boolean }) {
   return (
-    <p className="story-text">
-      {cap && <span className="drop-cap">{cap}</span>}
-      {rest}
-    </p>
+    <div className="story-text">
+      {list.map((text, index) => {
+        if (index === 0 && dropCap) {
+          const { cap, rest } = splitDropCap(text)
+          return (
+            <p key={index}>
+              <span className="drop-cap">{cap}</span>
+              {rest}
+            </p>
+          )
+        }
+        return <p key={index}>{text}</p>
+      })}
+    </div>
   )
+}
+
+function Chevron({ flip = false }: { flip?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}>
+      <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function FullscreenButton() {
+  const [active, setActive] = useState(() => Boolean(document.fullscreenElement))
+  useEffect(() => {
+    const onChange = () => setActive(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  if (!document.fullscreenEnabled) return null
+  const toggle = () => {
+    const request = document.fullscreenElement
+      ? document.exitFullscreen()
+      : document.documentElement.requestFullscreen()
+    request.catch(() => undefined)
+  }
+  return (
+    <button type="button" className="fullscreen-button" onClick={toggle} aria-label={active ? 'Exit full screen' : 'Full screen'}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path
+          d={active ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  )
+}
+
+function useMediaQuery(query: string) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const onChange = () => setMatches(list.matches)
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
+  }, [query])
+  return matches
 }
