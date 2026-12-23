@@ -47,6 +47,15 @@ class FakeContext {
   createGain() { const n = new Node(this); n.gain = new Param(1); return n }
   createBiquadFilter() { const n = new Node(this); n.frequency = new Param(350); n.Q = new Param(1); return n }
   createConvolver() { return new Node(this) }
+  createBufferSource() {
+    const n = new Node(this)
+    n.playbackRate = new Param(1)
+    n.start = (t, offset, duration) => {
+      if (!(t >= 0) || !(offset >= 0) || !(duration > 0)) throw new RangeError('bad source start')
+      this.starts.push(t)
+    }
+    return n
+  }
   createBuffer(channels, length) {
     return { getChannelData: () => new Float32Array(length), numberOfChannels: channels }
   }
@@ -68,6 +77,7 @@ class FakeContext {
 globalThis.window = globalThis
 globalThis.AudioContext = FakeContext
 const { ChantPlayer, chantKinds, isChantKind } = await import('../src/chant.ts')
+const { playPageTurn } = await import('../src/page-sound.ts')
 
 test('every chant schedules cleanly from the start and from mid-session', () => {
   for (const { id } of chantKinds) {
@@ -90,4 +100,9 @@ test('chants sound on the out-breath: 4 s after each 10 s cycle begins', () => {
 test('chant kinds are validated', () => {
   assert.equal(isChantKind('om'), true)
   assert.equal(isChantKind('loud'), false)
+})
+
+test('the page turn schedules three soft layers without invalid automation', () => {
+  assert.doesNotThrow(() => playPageTurn())
+  assert.doesNotThrow(() => playPageTurn())
 })

@@ -13,7 +13,8 @@
   width: 40px;
   margin: -16px 0 0 -20px;
   opacity: 0;
-  animation: fly-out 3.8s cubic-bezier(0.25, 0.1, 0.3, 1) var(--delay) forwards;
+  animation: fly-out var(--dur, 3.8s) cubic-bezier(0.25, 0.1, 0.3, 1) var(--delay) forwards;
+  will-change: transform, opacity;
 }
 
 .flyer svg {
@@ -50,13 +51,13 @@
 .wing {
   transform-box: view-box;
   transform-origin: 20px 16px;
-  animation: flap 0.22s ease-in-out infinite alternate;
+  animation: flap var(--flap, 0.22s) ease-in-out infinite alternate;
 }
 
 .wing-beat {
   transform-box: view-box;
   transform-origin: 20px 12px;
-  animation: beat 0.3s ease-in-out infinite alternate;
+  animation: beat calc(var(--flap, 0.22s) * 1.4) ease-in-out infinite alternate;
 }
 
 @keyframes flap {
