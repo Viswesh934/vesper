@@ -1,79 +1,79 @@
 # Vesper
 
-Vesper is an interactive storytelling experience that adapts a story's pacing
-to live pulse and breathing estimates. This repo currently contains a React +
-Vite client and a Node.js WebSocket backend.
+A calm, camera-assisted bedtime storybook that turns one quiet minute into an illustrated book made just for you.
 
-## Run locally
+Sit facing the camera, breathe slowly for 60 seconds, and Vesper reads gentle pulse, breathing, HRV, blink, and expression signals through Presage SmartSpectra to shape a 10-page story — its world, mood, pacing, illustrations, spirit animal, and closing farewell — bound inside a page-turning book you can read, colour, and save.
 
-Requirements: Node.js 20.19+ or 22.12+.
+## Gallery
+
+| Home | Starlight Cover |
+| --- | --- |
+| ![Vesper home screen](docs/gallery/01-home.png) | ![Starlight hardcover book](docs/gallery/02-cover-starlight.png) |
+
+| Under the Sea Spread | Reading & Spirit Animal |
+| --- | --- |
+| ![Under the Sea story spread](docs/gallery/03-story-sea.png) | ![Reading summary and spirit animal spread](docs/gallery/04-stats-spirit.png) |
+
+| Colouring Page | Farewell & Keepsake Finale |
+| --- | --- |
+| ![Interactive colouring spread](docs/gallery/05-colouring.png) | ![Farewell quote, keepsake bookplate, and flutter finale](docs/gallery/06-finale.png) |
+
+| Breathe with the Turtle |
+| --- |
+| ![Breathe with the turtle summary card](docs/gallery/07-breathe.png) |
+
+## What's inside
+
+- **Five illustrated worlds** — *Kingdom*, *Woodland*, *Under the Sea*, *Starlight*, and *Snowy North*, each with its own foil-stamped cloth binding and deterministic SVG scene art composed from validated scene tags.
+- **Adaptive storytelling** — Uses live vitals to pick story tempo (`calm`, `steady`, `lively`), mood, and narrative via OpenAI's Responses API (with built-in template stories as a reliable fallback).
+- **Page-turning storybook reader** — 3D sheet flips on a walnut table for desktop spreads and swipeable single pages on phones, complete with synthesized Web Audio page turns.
+- **Closing spreads** — Your listening summary and pulse sparkline facing one of 12 spirit animals, an interactive colouring page with an 18-crayon box, and a farewell page with world-matched quotes whose lines rise in alongside a keepsake *Ex libris* bookplate.
+- **Finale moment** — Reaching the last page releases a seeded vortex of butterflies and birds, a rising pentatonic chime, and a synthesized flutter of wings and scattered bird chirps.
+- **Breathe with the turtle** — A standalone 60-second guided breathing mode (4 s in, 6 s out) with live Web Audio soundscapes: *Om*, *Throat song*, *Singing bowl*, or *Silence*, followed by a before-and-after summary.
+- **Offline keepsakes** — Export any book as a self-contained printable HTML file with spreads, illustrations, colouring line art, farewell quote, and keepsake plate.
+
+## Quick start
+
+Requires Node.js `20.19+` or `22.12+`.
 
 ```sh
 npm install
 cp .env.example .env
 ```
 
-Add `PRESAGE_API_KEY` and `OPENAI_API_KEY` to `.env`. Keep these server-side;
-they must never use a `VITE_` prefix. Then run the backend and frontend in
-separate terminals:
+Set `PRESAGE_API_KEY` and `OPENAI_API_KEY` in `.env` (server-side only, never `VITE_`-prefixed). Start the backend and frontend in separate terminals:
 
 ```sh
 npm run dev:backend
 npm run dev
 ```
 
-### Testing on a phone
+For phones on the same Wi-Fi (camera access requires HTTPS), run `npm run dev:mobile`, add the printed `https://<lan-ip>:5173` origin to `ALLOWED_ORIGINS`, and restart the backend.
 
-Vesper is a mobile-first PWA. Phones only allow camera access over HTTPS, so:
+## Preview without a camera
 
-1. Run `npm run dev:mobile` instead of `npm run dev`. It serves
-   `https://<your-lan-ip>:5173` with a self-signed certificate.
-2. Add that exact origin to `ALLOWED_ORIGINS` in `.env`, for example
-   `ALLOWED_ORIGINS=http://localhost:5173,https://192.168.1.20:5173`, and
-   restart the backend.
-3. Open the URL on the phone (same Wi-Fi) and accept the certificate warning.
+In development mode, query flags jump straight into the book or breathing flows using sample data:
 
-The service worker registers only in production builds; install the app from
-the browser's "Add to Home Screen" on a build served over real HTTPS.
+- `/?demo-book` — opens a sample storybook (`&theme=kingdom|woodland|sea|starlight|snow` picks the world; `/?demo-book=12` jumps to a specific face)
+- `&demo-flutter` — triggers the finale butterfly and bird swarm on load
+- `/?demo-breathe` — opens a sample *Breathe with the turtle* result
 
-### Previewing books without the camera
+## Checks
 
-In development, open `/?demo-book` to read a sample book with a made-up
-reading. Add `&theme=sea` (or `kingdom`, `woodland`, `starlight`, `snow`) to
-pick a world, and a number to open at a page, e.g. `/?demo-book=12&theme=snow`
-for the closing stats and spirit-animal spread. `/?demo-book=14` opens the
-colouring spread, `&demo-flutter` releases the end-of-book butterflies on load,
-and `/?demo-breathe` shows a sample "Breathe with the turtle" result.
+```sh
+npm test      # unit tests (protocol, metrics, templates, scenes, audio, layout)
+npm run lint  # oxlint
+npm run build # TypeScript + Vite production build
+```
 
-The Vite dev server proxies `/api` and `/ws` to the backend on port 8787. Set
-`OPENAI_MODEL` to choose another supported OpenAI model. Run
-`npm run build`, `npm test`, and `npm run lint` for validation.
+## Privacy & architecture
 
-## Data flow and consent
+- **Frontend** — React 19, Vite, TypeScript, Web Audio synthesis, PWA manifest & service worker (production builds).
+- **Backend** — Node.js WebSocket server (`ws`), Presage SmartSpectra Node SDK, OpenAI Responses API.
+- **Consent first** — Camera capture starts only after explicit consent; frames are decoded in memory, never written to disk, and never sent to OpenAI.
+- **Ephemeral sessions** — SmartSpectra telemetry and OpenAI response storage are disabled. Session context lives in memory only and is discarded when the connection closes.
+- **Wellness scope** — Vital estimates are for creative storytelling adaptation only, not medical readings.
 
-- The browser asks for camera access only after the listener checks the camera
-  consent box. It sends JPEG frames over WebSocket to the Node backend.
-- The backend decodes frames in memory and passes raw pixels to the Presage
-  SmartSpectra Node SDK. Frames are not written to disk or sent to OpenAI.
-- SmartSpectra telemetry is explicitly disabled in the SDK configuration.
-- Derived pulse and breathing estimates stay on the Vesper backend unless the
-  separate OpenAI-sharing checkbox is enabled. Story requests use OpenAI's
-  Responses API with response storage disabled.
-- Sessions and the short story context exist only in memory and are discarded
-  when the WebSocket closes. No microphone capture or voice replication is
-  implemented yet.
-- Vital estimates are for creative adaptation only, not medical use.
+## Deployment
 
-## Deployment notes
-
-Configure `ALLOWED_ORIGINS` with the exact frontend origin(s). For a separately
-hosted frontend, set `VITE_API_URL` to the backend's HTTPS URL at build time.
-Serve the backend over HTTPS/WSS.
-
-This prototype does not yet authenticate users. Do not expose it publicly until
-authentication, per-user/session limits, and production privacy disclosures
-are in place; the origin allowlist is not authentication. Presage's Node SDK
-includes native runtimes for several platforms, so installation can be large.
-On Linux, the SDK's inference runtime requires a working Vulkan driver; a host
-without Vulkan can enter a terminal SDK error state. Check its platform and
-account/credit requirements for the target host.
+Set `ALLOWED_ORIGINS` to your frontend origin(s), set `VITE_API_URL` to the backend's HTTPS URL when hosted separately, and serve both over HTTPS/WSS. Presage's Linux runtime requires a working Vulkan driver.
