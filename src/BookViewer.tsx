@@ -41,9 +41,15 @@ import './BookViewer.css'
 /** Keep in sync with --turn-ms in BookViewer.css. */
 const turnMs = 800
 
-type Props = { book: Book; reading: Reading | null; onClose: () => void; initialFace?: number }
+type Props = {
+  book: Book
+  reading: Reading | null
+  onClose: () => void
+  initialFace?: number
+  closeLabel?: string
+}
 
-export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
+export function BookViewer({ book, reading, onClose, initialFace = 0, closeLabel = 'New book' }: Props) {
   const wide = useMediaQuery('(min-width: 860px) and (min-height: 520px)')
   const faces = useMemo(() => bookFaces(book), [book])
   const svgs = useMemo(() => illustrate(book), [book])
@@ -181,7 +187,7 @@ export function BookViewer({ book, reading, onClose, initialFace = 0 }: Props) {
           Save book
         </button>
         <button type="button" className="again-button" onClick={onClose}>
-          New book
+          {closeLabel}
         </button>
         <FullscreenButton />
       </div>

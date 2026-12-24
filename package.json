@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:showcase": "vite --mode showcase",
     "dev:mobile": "vite --host --mode mobile",
     "dev:backend": "node --env-file-if-exists=.env --watch backend/server.ts",
     "start:backend": "node --env-file-if-exists=.env dist-server/backend/server.js",
     "build": "tsc -b && tsc -p tsconfig.server.json && vite build",
+    "build:showcase": "tsc -b && vite build --mode showcase",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs"

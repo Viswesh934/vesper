@@ -92,7 +92,7 @@ webSockets.on('connection', (socket) => {
         !presage ||
         currentSession.finished ||
         frameBusy ||
-        performance.now() - lastFrameAt < 25
+        performance.now() - lastFrameAt < 15
       ) {
         return
       }

@@ -21,6 +21,7 @@ import {
   singleLeaves,
 } from '../src/book-layout.ts'
 import { composeScene, spiritPortrait } from '../src/illustrations/scene.ts'
+import { showcaseBooks } from '../src/showcase-books.ts'
 
 const svgPattern = /^<svg [^>]+>.*<\/svg>$/s
 
@@ -186,4 +187,15 @@ test('colouring pages number every filled shape and only accept hex colours', ()
   const painted = colourIn(lineArt(book), { 0: '#e2574c', 1: 'red;stroke:url(x)' })
   assert.match(painted, /data-c="0" fill="#e2574c"/)
   assert.match(painted, /data-c="1" fill="#ffffff"/)
+})
+
+test('every showcase book is valid, covers all five worlds, and has distinct spirit animals', () => {
+  assert.equal(showcaseBooks.length, themeIds.length)
+  assert.deepEqual(new Set(showcaseBooks.map((e) => e.book.theme)), new Set(themeIds))
+  assert.equal(new Set(showcaseBooks.map((e) => e.spiritName)).size, showcaseBooks.length)
+  for (const entry of showcaseBooks) {
+    assert.ok(parseBook(entry.book), `${entry.book.id} should parse`)
+    assert.ok(parseReading(entry.reading), `${entry.book.id} reading should parse`)
+    assert.ok(entry.book.scenes.length === bookLimits.targetScenes)
+  }
 })

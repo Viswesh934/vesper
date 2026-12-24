@@ -8,7 +8,7 @@ import {
 
 export type BookOptions = Omit<Extract<ClientCommand, { type: 'start' }>, 'type'>
 
-const maxFrameSide = 640
+const maxFrameSide = 480
 const frameIntervalMs = 1000 / 30
 
 export function getBackendHttpUrl(path: string) {
@@ -31,7 +31,9 @@ export class StorySessionClient {
   private stream: MediaStream | null = null
   private video: HTMLVideoElement | null = null
   private canvas = document.createElement('canvas')
+  private canvasContext: CanvasRenderingContext2D | null = null
   private frameTimer: number | null = null
+  private videoFrameHandle: number | null = null
   private capturingFrame = false
   private wakeLock: WakeLockSentinel | null = null
   private onMessage: ((message: ServerMessage) => void) | null = null
@@ -55,9 +57,9 @@ export class StorySessionClient {
         audio: false,
         video: {
           facingMode: 'user',
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-          frameRate: { ideal: 30, max: 30 },
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30, min: 20 },
         },
       })
       video.srcObject = this.stream
@@ -76,6 +78,10 @@ export class StorySessionClient {
     if (this.frameTimer !== null) {
       window.clearInterval(this.frameTimer)
       this.frameTimer = null
+    }
+    if (this.videoFrameHandle !== null && this.video && 'cancelVideoFrameCallback' in this.video) {
+      this.video.cancelVideoFrameCallback(this.videoFrameHandle)
+      this.videoFrameHandle = null
     }
     this.stream?.getTracks().forEach((track) => track.stop())
     this.stream = null
@@ -152,10 +158,7 @@ export class StorySessionClient {
         onMessage(message)
         if (message.type === 'session.started' && !started) {
           started = true
-          this.frameTimer = window.setInterval(
-            () => void this.sendFrame(),
-            frameIntervalMs,
-          )
+          this.scheduleFrames()
           settle()
         } else if (message.type === 'error' && !started) {
           settle(new Error(message.message))
@@ -176,6 +179,20 @@ export class StorySessionClient {
         }
       }
     })
+  }
+
+  private scheduleFrames() {
+    const video = this.video
+    if (video && 'requestVideoFrameCallback' in video) {
+      const onFrame = () => {
+        if (!this.video || !this.socket) return
+        void this.sendFrame()
+        this.videoFrameHandle = this.video.requestVideoFrameCallback(onFrame)
+      }
+      this.videoFrameHandle = video.requestVideoFrameCallback(onFrame)
+      return
+    }
+    this.frameTimer = window.setInterval(() => void this.sendFrame(), frameIntervalMs)
   }
 
   private async sendFrame() {
@@ -201,9 +218,10 @@ export class StorySessionClient {
       )
       const width = Math.round(video.videoWidth * scale)
       const height = Math.round(video.videoHeight * scale)
-      this.canvas.width = width
-      this.canvas.height = height
-      const context = this.canvas.getContext('2d')
+      if (this.canvas.width !== width) this.canvas.width = width
+      if (this.canvas.height !== height) this.canvas.height = height
+      this.canvasContext ??= this.canvas.getContext('2d')
+      const context = this.canvasContext
       if (!context) {
         throw new Error('Could not prepare a camera frame.')
       }
@@ -216,7 +234,7 @@ export class StorySessionClient {
             else reject(new Error('Could not encode a camera frame.'))
           },
           'image/jpeg',
-          0.68,
+          0.6,
         )
       })
       if (

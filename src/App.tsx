@@ -18,6 +18,7 @@ import { BreathOrb } from './BreathOrb'
 import { breathCue } from './breathe'
 import { ChantPlayer, chantKinds, isChantKind, nextChant, type ChantKind } from './chant'
 import { getBackendHttpUrl, StorySessionClient } from './session-client'
+import { Showcase } from './Showcase'
 import './App.css'
 
 type Phase = 'setup' | 'starting' | 'listening' | 'writing' | 'reading' | 'breathed'
@@ -61,6 +62,11 @@ function rememberSeen(id: string) {
 }
 
 function App() {
+  if (import.meta.env.VITE_SHOWCASE === '1') return <Showcase />
+  return <LiveApp />
+}
+
+function LiveApp() {
   const [cameraConsent, setCameraConsent] = useState(false)
   const [shareVitals, setShareVitals] = useState(true)
   const [presageReady, setPresageReady] = useState<boolean | null>(null)
