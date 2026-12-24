@@ -264,6 +264,7 @@ function App() {
   }
 
   const currentChant = chantKinds.find((kind) => kind.id === chantKind) ?? chantKinds[0]
+  const hasVitals = vitals?.pulseBpm != null || vitals?.breathingRatePerMin != null
 
   function closeBreathe() {
     setBreathe(null)
@@ -290,6 +291,25 @@ function App() {
 
       <header className="topbar">
         <span className="wordmark">Vesper</span>
+        {listening && (
+          <aside className="vitals-hud" aria-live="polite">
+            {hasVitals ? (
+              <>
+                <span>
+                  Pulse <strong>{vitals?.pulseBpm ?? '—'}</strong>
+                </span>
+                <span>
+                  Breath <strong>{vitals?.breathingRatePerMin ?? '—'}</strong>
+                </span>
+              </>
+            ) : (
+              <span className="vitals-finding">
+                <span className="vitals-dot" aria-hidden="true" />
+                Finding your rhythm…
+              </span>
+            )}
+          </aside>
+        )}
         {phase === 'setup' && (
           <button
             type="button"
@@ -324,26 +344,6 @@ function App() {
         </div>
       )}
 
-      {cameraOn && (
-        <div className="pose-guide" aria-hidden="true">
-          <svg viewBox="0 0 200 230" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="6 6">
-            <ellipse cx="100" cy="62" rx="38" ry="48" />
-            <path d="M20 228 C20 168 52 134 100 134 C148 134 180 168 180 228" />
-          </svg>
-        </div>
-      )}
-
-      {listening && (
-        <aside className="vitals-hud" aria-live="polite">
-          <span>
-            Pulse <strong>{vitals?.pulseBpm ?? '—'}</strong>
-          </span>
-          <span>
-            Breath <strong>{vitals?.breathingRatePerMin ?? '—'}</strong>
-          </span>
-        </aside>
-      )}
-
       {phase === 'writing' && (
         <div className="welcome">
           <BreathOrb />
@@ -365,11 +365,11 @@ function App() {
       )}
 
       {phase !== 'reading' && phase !== 'writing' && phase !== 'breathed' && (
-        <section className="control-dock" aria-label="Start">
+        <section className={`control-dock${cameraOn ? ' is-listening' : ''}`} aria-label="Start">
           {cameraOn ? (
             <div className="listen-panel">
               {breathing ? (
-                // One compact row: pacer orb, cue and timer, and the sound pill.
+                // One compact row: pacer orb, cue and timer, sound pill, and cancel.
                 <div className="breathe-bar">
                   {/* 6 breaths a minute: 4 s in, 6 s out, timed from the session start. */}
                   <span className="pacer" aria-hidden="true">
@@ -394,11 +394,19 @@ function App() {
                     </svg>
                     {currentChant.name}
                   </button>
+                  <button className="cancel-pill" type="button" onClick={() => void cancel()}>
+                    Cancel
+                  </button>
                 </div>
               ) : (
                 <div className="listen-heading">
                   <strong>{phase === 'starting' ? 'Getting ready…' : 'Breathe easy, stay still'}</strong>
-                  {listening && <span>{secondsLeft}s</span>}
+                  <span className="listen-actions">
+                    {listening && <span className="listen-time">{secondsLeft}s</span>}
+                    <button className="cancel-pill" type="button" onClick={() => void cancel()}>
+                      Cancel
+                    </button>
+                  </span>
                 </div>
               )}
               <div className="listen-bar" aria-hidden="true">
@@ -406,7 +414,7 @@ function App() {
               </div>
               {/* SmartSpectra's positioning hint ("Move closer", "Too dark") replaces the tip while active. */}
               <p className={`listen-tip${validationHint && listening ? ' is-hint' : ''}`} role="status">
-                {(listening && validationHint) || 'Keep your face and chest inside the outline.'}
+                {(listening && validationHint) || 'Sit comfortably facing the camera.'}
               </p>
             </div>
           ) : (
@@ -434,11 +442,7 @@ function App() {
             <p className="error-message" role="alert">{errorMessage}</p>
           )}
 
-          {cameraOn ? (
-            <button className="quiet-button" type="button" onClick={() => void cancel()}>
-              Cancel
-            </button>
-          ) : (
+          {!cameraOn && (
             <button className="primary-button" type="button" onClick={() => void begin('book')}>
               Make my storybook
             </button>
